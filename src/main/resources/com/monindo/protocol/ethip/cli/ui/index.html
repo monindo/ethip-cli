@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ethip ui</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>ethip ui</h1>
+  <span id="site" class="muted"></span>
+  <span id="lock" class="lock" hidden></span>
+  <span id="version" class="muted right"></span>
+</header>
+<main>
+  <section aria-labelledby="devices-title">
+    <h2 id="devices-title">Devices</h2>
+    <form id="discover-form" class="row"><button type="submit">Discover</button></form>
+    <form id="add-form" class="row">
+      <input id="add-device" placeholder="Address or alias" aria-label="Address or alias of a device"
+             maxlength="200" required>
+      <button type="submit">Add</button>
+    </form>
+    <ul id="device-list" class="list"></ul>
+  </section>
+  <section aria-labelledby="tags-title">
+    <h2 id="tags-title">Tags</h2>
+    <div class="row">
+      <input id="filter" placeholder="Filter" aria-label="Filter the tags" maxlength="200">
+      <button id="refresh" type="button" disabled>Refresh</button>
+      <label class="check"><input id="live" type="checkbox"> Live (5 s)</label>
+    </div>
+    <div class="scroll">
+      <table id="tag-table" class="striped">
+        <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Value</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+  <section aria-labelledby="detail-title">
+    <h2 id="detail-title">Detail</h2>
+    <div id="detail-body" class="scroll"><p class="muted">Select a device.</p></div>
+  </section>
+</main>
+<footer id="status" role="status" aria-live="polite"></footer>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">Confirm the change</h2>
+  <p id="question"></p>
+  <p class="muted">The change is sent only if the value before is still the same.</p>
+  <div class="row end">
+    <button id="cancel" type="button">Cancel</button>
+    <button id="send" type="button" class="danger">Send</button>
+  </div>
+</dialog>
+</body>
+</html>

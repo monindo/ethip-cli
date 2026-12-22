@@ -1,0 +1,11 @@
+# The files of the agent skills, one path on each line. Each skill also gets the LICENSE of this directory.
+# SkillsTest checks this list against the files.
+ethip-cli/SKILL.md
+ethip-cli/references/names.md
+ethip-serve/SKILL.md
+ethip-serve/references/config.md
+ethip-troubleshoot/SKILL.md
+ethip-troubleshoot/references/checks.md
+ethip-survey/SKILL.md
+ethip-commissioning/SKILL.md
+ethip-report-anomaly/SKILL.md
