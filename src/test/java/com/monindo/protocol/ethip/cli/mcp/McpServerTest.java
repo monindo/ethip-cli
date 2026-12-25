@@ -379,4 +379,27 @@ class McpServerTest {
         assertThat(McpServer.ascii("{\"a\":\"~\u007f\u00e9\u2028\"}")).isEqualTo("{\"a\":\"~\\u007f\\u00e9\\u2028\"}");
         assertThat(McpServer.ascii("plain")).isSameAs("plain");
     }
+
+    @Test
+    void aDefectOfACommandGetsAnAnswerAndTheServerGoesOn() throws Exception {
+        List<Integer> runs = new CopyOnWriteArrayList<>();
+        McpServer.Runner failing = args -> {
+            runs.add(1);
+            if (runs.size() == 1) {
+                throw new IllegalStateException("secret detail");
+            }
+            return new McpServer.Outcome(0, "{\"schema\":\"x/1\"}", "", false);
+        };
+        try (McpTestClient c = McpTestClient.server(failing, dir)) {
+            Map<String, Object> params = new LinkedHashMap<>(MODERN);
+            params.put("name", "survey");
+            params.put("arguments", Map.of());
+            Map<String, Object> first = c.result("tools/call", params);
+            assertThat(first).containsEntry("isError", true);
+            assertThat(first.toString()).contains("internal error").doesNotContain("secret");
+            c.sendRaw("{\"jsonrpc\":\"2.0\",\"id\":1e99999999999}\n".getBytes(StandardCharsets.UTF_8));
+            assertThat(map(c.next().get("error")).get("code")).isEqualTo(-32700L);
+            assertThat(c.result("tools/call", params)).containsEntry("isError", false);
+        }
+    }
 }

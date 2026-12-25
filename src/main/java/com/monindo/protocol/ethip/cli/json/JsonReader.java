@@ -22,6 +22,8 @@ public final class JsonReader {
 
     /** The characters of one number at most. */
     public static final int MAX_NUMBER_CHARS = 64;
+    /** The decimal places, or the zeros at the end, of one number at most: more than a 64-bit float needs. */
+    private static final int MAX_SCALE = 1_000;
 
     /**
      * The bounds of one document.
@@ -327,10 +329,23 @@ public final class JsonReader {
         }
         String n = text.substring(start, pos);
         if (!integer) {
-            return new BigDecimal(n);
+            return decimal(n, start);
         }
         BigInteger big = new BigInteger(n);
         return big.bitLength() < Long.SIZE ? (Object) big.longValue() : big;
+    }
+
+    /** A few characters can name a number of a gigabyte of digits: the exponent has a bound too. */
+    private static BigDecimal decimal(String n, int start) throws JsonException {
+        try {
+            BigDecimal d = new BigDecimal(n);
+            if (Math.abs((long) d.scale()) <= MAX_SCALE) {
+                return d;
+            }
+        } catch (NumberFormatException e) {
+            // The exponent does not fit in 32 bits.
+        }
+        throw new JsonException("the exponent of a number is out of range", start);
     }
 
     private void digits() {

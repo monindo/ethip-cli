@@ -1,5 +1,6 @@
 package com.monindo.protocol.ethip.cli.ui;
 
+import com.monindo.protocol.ethip.cli.http.RequestTimeout;
 import com.monindo.protocol.ethip.cli.json.Json;
 import com.monindo.protocol.ethip.cli.json.JsonException;
 import com.monindo.protocol.ethip.cli.json.JsonReader;
@@ -170,6 +171,7 @@ public final class UiServer implements AutoCloseable {
         if (!listen.getAddress().isLoopbackAddress()) {
             throw new IllegalArgumentException("the explorer listens on a loopback address only");
         }
+        RequestTimeout.apply();
         HttpServer http = HttpServer.create(listen, 16);
         ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
             Thread th = new Thread(r, "ethip-ui");
@@ -221,47 +223,54 @@ public final class UiServer implements AutoCloseable {
 
     private void handle(HttpExchange ex) throws IOException {
         try (ex) {
-            Headers h = ex.getResponseHeaders();
-            h.set("Content-Security-Policy", CSP);
-            h.set("X-Content-Type-Options", "nosniff");
-            h.set("X-Frame-Options", "DENY");
-            h.set("Referrer-Policy", "no-referrer");
-            h.set("Cache-Control", "no-store");
-            h.set("Cross-Origin-Opener-Policy", "same-origin");
-            h.set("Cross-Origin-Resource-Policy", "same-origin");
-            String host = ex.getRequestHeaders().getFirst("Host");
-            if (host == null || !hosts.contains(host)) {
-                text(ex, 421, "This server answers only at its own address.");
+            try {
+                answer(ex);
+            } catch (RuntimeException e) {
+                // Before the exchange closes, so that the page gets the status.
+                trace.accept("ui: " + Text.oneLine(String.valueOf(e)));
+                internalError(ex);
+            }
+        }
+    }
+
+    private void answer(HttpExchange ex) throws IOException {
+        Headers h = ex.getResponseHeaders();
+        h.set("Content-Security-Policy", CSP);
+        h.set("X-Content-Type-Options", "nosniff");
+        h.set("X-Frame-Options", "DENY");
+        h.set("Referrer-Policy", "no-referrer");
+        h.set("Cache-Control", "no-store");
+        h.set("Cross-Origin-Opener-Policy", "same-origin");
+        h.set("Cross-Origin-Resource-Policy", "same-origin");
+        String host = ex.getRequestHeaders().getFirst("Host");
+        if (host == null || !hosts.contains(host)) {
+            text(ex, 421, "This server answers only at its own address.");
+            return;
+        }
+        String method = ex.getRequestMethod();
+        String path = ex.getRequestURI().getRawPath();
+        String query = ex.getRequestURI().getRawQuery();
+        if (method.equals("GET") && path.equals("/") && query != null && query.startsWith("token=")) {
+            if (!same(query.substring("token=".length()), token)) {
+                text(ex, 401, "The token is not valid. Open the address that ethip ui printed.");
                 return;
             }
-            String method = ex.getRequestMethod();
-            String path = ex.getRequestURI().getRawPath();
-            String query = ex.getRequestURI().getRawQuery();
-            if (method.equals("GET") && path.equals("/") && query != null && query.startsWith("token=")) {
-                if (!same(query.substring("token=".length()), token)) {
-                    text(ex, 401, "The token is not valid. Open the address that ethip ui printed.");
-                    return;
-                }
-                h.set("Set-Cookie", COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict");
-                h.set("Location", "/");
-                ex.sendResponseHeaders(303, -1);
-                return;
-            }
-            if (!authenticated(ex)) {
-                text(ex, 401, "Open the address that ethip ui printed: it holds the token of the session.");
-                return;
-            }
-            if (method.equals("GET")) {
-                get(ex, path, query);
-            } else if (method.equals("POST")) {
-                post(ex, path);
-            } else {
-                h.set("Allow", "GET, POST");
-                text(ex, 405, "Method not allowed.");
-            }
-        } catch (RuntimeException e) {
-            trace.accept("ui: " + Text.oneLine(String.valueOf(e)));
-            internalError(ex);
+            h.set("Set-Cookie", COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict");
+            h.set("Location", "/");
+            ex.sendResponseHeaders(303, -1);
+            return;
+        }
+        if (!authenticated(ex)) {
+            text(ex, 401, "Open the address that ethip ui printed: it holds the token of the session.");
+            return;
+        }
+        if (method.equals("GET")) {
+            get(ex, path, query);
+        } else if (method.equals("POST")) {
+            post(ex, path);
+        } else {
+            h.set("Allow", "GET, POST");
+            text(ex, 405, "Method not allowed.");
         }
     }
 

@@ -1,4 +1,4 @@
-# Survey a network and find changes
+# Survey a site
 
 All these commands only read. Add `--read-only` to make sure.
 

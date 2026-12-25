@@ -1,4 +1,4 @@
-# Give the skills to an AI agent
+# Install agent skills
 
 A skill is a set of instructions that teaches an AI agent to use `ethip` safely.
 

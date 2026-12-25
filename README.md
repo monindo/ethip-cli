@@ -5,19 +5,31 @@
 [![Java 21](https://img.shields.io/badge/Java-21%2B-orange)](https://openjdk.org/projects/jdk/21/)
 [![SBOM](https://img.shields.io/badge/SBOM-CycloneDX-blue)](#sbom-and-signatures)
 
-The `ethip` command finds EtherNet/IP devices and works with them from a terminal or a script.
+`ethip` is one command for the people who install, commission, maintain and integrate EtherNet/IP devices, and for the
+AI agents that help them. It is built on the [ethip-java-client](https://github.com/monindo/ethip-java-client) and
+[ethip-java-server](https://github.com/monindo/ethip-java-server) libraries. It is part of the
+[Monindo protocol libraries](#monindo-protocol-libraries).
 
-```bash
-ethip discover --broadcast 192.0.2.255
-ethip tags list 192.0.2.10 --slot 0
-ethip read 192.0.2.10 Counter identity/1/7 --slot 0
-ethip --dry-run write 192.0.2.10 Setpoint 21.5 --slot 0
-```
-
-A command that changes a device shows the change and asks for confirmation.
-Start with [Read your first value](docs/tutorials/first-value.md): it needs no device.
+`com.monindo.protocol:ethip-cli` · Java 21 or later · AGPL-3.0-only
 
 **Status: in development.** Version 0.x: the commands, their options and their outputs can change before 1.0.
+
+## What it does
+
+- **Find devices**: `discover`, `identify`, `chassis`, `network` and `ping`.
+- **Read**: Logix tags and structures, PCCC data, CIP attributes and assemblies, with `read`, `watch`, `tags`, `pccc`,
+  `attr` and `assembly`.
+- **Change values safely**: `write` and the other change commands have a dry run, a confirmation, an audit trail and a
+  read-only lock. `undo` writes back the values before a session.
+- **Exchange I/O data**: `io listen` and `io run` open a class 1 connection.
+- **Audit a site**: `survey` writes a report, `audit health` finds problems, `snapshot` and `diff` show what changed.
+- **Check a commissioning plan**: `checkout` writes Markdown and JUnit reports.
+- **Report protocol problems**: `probe` runs read-only checks on a device and writes a report for an issue.
+- **Simulate a controller**: `sim` starts one from a tag list or a snapshot. It refuses writes unless you allow them.
+- **Publish values as tags**: `serve` takes values from scripts, files, HTTP services and standard input.
+- **Explore in a web browser**: `ui` shows the devices and their tags on a page of this computer.
+- **Work with AI agents**: `mcp` gives an agent read-only tools, and a write tool only for the tags that the site profile
+  lists. `skills install` gives an agent the instructions to use the command. `describe` gives every command in JSON.
 
 ## Get it
 
@@ -26,10 +38,24 @@ Start with [Read your first value](docs/tutorials/first-value.md): it needs no d
 For a Mac with Apple Silicon. The package has its own Java runtime, so you do not need to install Java. Homebrew needs
 the Apple Command Line Tools (`xcode-select --install`).
 
+Install:
+
 ```bash
 brew install monindo/tap/ethip
 ethip version
 ```
+
+Upgrade from a previous version:
+
+```bash
+brew update
+brew upgrade ethip
+ethip version
+```
+
+The upgrade does not change your site profiles. If you gave the agent skills to an AI agent, run `ethip skills update`
+after the upgrade, in each project that has them. If `ethip` was a shell alias for the jar, remove the alias:
+otherwise your shell still runs the jar.
 
 ### Other systems, or the jar
 
@@ -47,19 +73,46 @@ java -jar ethip.jar version
 jbang --repos mavencentral,monindo=https://maven.monindo.com com.monindo.protocol:ethip-cli:$VERSION version
 ```
 
-In the examples of this page, `ethip` is the Homebrew command or `java -jar ethip.jar`.
+To build it from the sources, see [CONTRIBUTING.md](CONTRIBUTING.md). Then run
+`java -jar target/ethip-cli-*-all.jar`.
 
-To build it from the sources, see [CONTRIBUTING.md](CONTRIBUTING.md).
+## Quick start
+
+In these examples, `ethip` is the Homebrew command or `java -jar ethip.jar`; for the jar, make it a shell alias.
+`ethip` never guesses a network: give the broadcast address of your subnet.
+
+```bash
+ethip discover --broadcast 192.0.2.255
+ethip tags list 192.0.2.10 --slot 0
+ethip read 192.0.2.10 Counter identity/1/7 --slot 0
+ethip --dry-run write 192.0.2.10 Setpoint 21.5 --slot 0
+```
+
+Data goes to standard output; diagnostics go to standard error. On a terminal the output is a table; in a pipe it
+is JSON. The exit codes are stable: see the [command reference](docs/reference/commands.md#exit-codes).
 
 ## Documentation
 
-See [docs/README.md](docs/README.md).
-For the changes of each version, see the [changelog](CHANGELOG.md).
+| You want to | Read |
+|---|---|
+| Try the command on one computer, in five minutes | [Read your first value](docs/tutorials/read-your-first-value.md) |
+| Publish the value of a script as a tag | [Publish the value of a script](docs/tutorials/publish-a-script-value.md) |
+| Work on a real site | [Use a site profile](docs/how-to/use-a-site-profile.md) |
+| Give the tools to an AI agent, read-only or with a list of tags to write | [Connect an AI agent with MCP](docs/how-to/connect-an-ai-agent-with-mcp.md) |
+| Explore the devices in a web browser | [Explore devices in a browser](docs/how-to/explore-devices-in-a-browser.md) |
+| Understand the safety rules | [Safety rules](docs/explanation/safety.md) |
+| See every command and option | [Command reference](docs/reference/commands.md) |
+| See every page | [Documentation](docs/README.md) |
+| See what changed in each version | [Changelog](CHANGELOG.md) |
 
 ## Security
 
-EtherNet/IP has no authentication and no encryption. Use it on a network that only trusted devices can reach.
-To report a vulnerability, read [SECURITY.md](SECURITY.md).
+EtherNet/IP has no authentication and no encryption. Use the CLI only on a network that you are allowed to use and that
+only trusted devices can reach, and test changes on a test network first. The project does not claim IEC 62443
+compliance or certification.
+
+To report a vulnerability, read [SECURITY.md](SECURITY.md). To report a bug or ask for a feature, read
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## SBOM and signatures
 
@@ -86,11 +139,21 @@ gpg --verify ethip.jar.asc ethip.jar
 gpg must print `Good signature from "Monindo <dev@monindo.com>"`. If it warns that the key is not certified, make
 sure that the fingerprint that it prints is the fingerprint above.
 
+## Monindo protocol libraries
+
+Monindo publishes open-source Java libraries and command-line tools for building and industrial automation protocols.
+They share one design: Java 21 or later, no third-party runtime dependency in the core libraries, network writes
+refused by a server until the application allows them, and tests against independent third-party implementations.
+
+| Protocol | Shared layer | Client | Server | Command line | Other |
+|---|---|---|---|---|---|
+| BACnet | [bacnet-java-common](https://github.com/monindo/bacnet-java-common) | [bacnet-java-client](https://github.com/monindo/bacnet-java-client) | [bacnet-java-server](https://github.com/monindo/bacnet-java-server) | [bacnet-cli](https://github.com/monindo/bacnet-cli) (`bacnet`) | |
+| EtherNet/IP and CIP | [ethip-java-common](https://github.com/monindo/ethip-java-common) | [ethip-java-client](https://github.com/monindo/ethip-java-client) | [ethip-java-server](https://github.com/monindo/ethip-java-server) | [ethip-cli](https://github.com/monindo/ethip-cli) (`ethip`) | |
+| Modbus | [modbus-java-common](https://github.com/monindo/modbus-java-common) | [modbus-java-client](https://github.com/monindo/modbus-java-client) | [modbus-java-server](https://github.com/monindo/modbus-java-server) | [modbus-cli](https://github.com/monindo/modbus-cli) (`modbus`) | [modbus-java-serial](https://github.com/monindo/modbus-java-serial) (serial ports) |
+| S7comm | [s7comm-java-common](https://github.com/monindo/s7comm-java-common) | [s7comm-java-client](https://github.com/monindo/s7comm-java-client) | [s7comm-java-server](https://github.com/monindo/s7comm-java-server) | [s7comm-cli](https://github.com/monindo/s7comm-cli) (`s7`) | |
+
 ## Licence
 
 The code is under AGPL-3.0-only. The agent skills are under MIT-0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
-
-A commercial licence will be available from February 2027. The founder price is a discounted
-$299 per year, locked in for three years. Details are coming soon.
 
 EtherNet/IP and CIP are trademarks of ODVA, Inc. This project is not affiliated with ODVA and claims no conformance.

@@ -49,4 +49,4 @@ ethip read 127.0.0.1 Temperature
 
 The value is 21.5. Change the number in `temperature.sh`, wait two seconds, and read again.
 
-Press Ctrl+C in the first terminal to stop the device. Next: [serve your values](../how-to/serve-values.md).
+Press Ctrl+C in the first terminal to stop the device. Next: [serve your values](../how-to/run-serve-as-a-service.md).

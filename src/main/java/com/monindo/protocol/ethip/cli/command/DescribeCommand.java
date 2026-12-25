@@ -1,5 +1,6 @@
 package com.monindo.protocol.ethip.cli.command;
 
+import com.monindo.protocol.ethip.cli.CliException;
 import com.monindo.protocol.ethip.cli.Context;
 import com.monindo.protocol.ethip.cli.ExitCode;
 import com.monindo.protocol.ethip.cli.json.Json;
@@ -10,14 +11,15 @@ import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 /**
  * {@code ethip describe}: every command, its options and outputs, and the exit codes, in JSON for programs and
- * agents, or as the Markdown page of the command reference.
+ * agents, or as the Markdown reference pages.
  */
-@Command(name = "describe", description = "Describe every command, its options and outputs, and the exit "
-        + "codes: in JSON for programs and agents, or as the Markdown command reference.")
+@Command(name = "describe", description = "Describe every command, its options and outputs, the exit codes "
+        + "and the limits: in JSON for programs and agents, or as the Markdown reference pages.")
 public final class DescribeCommand implements Callable<Integer>, Documented {
 
     /** The schema of the JSON output. */
@@ -32,6 +34,11 @@ public final class DescribeCommand implements Callable<Integer>, Documented {
 
     @Mixin
     private HelpOption help;
+
+    @Option(names = "--page", paramLabel = "PAGE", defaultValue = "commands",
+            description = "With --output md: the page to write: commands (the command reference) or limits. "
+                    + "Default: ${DEFAULT-VALUE}.")
+    private String page;
 
     /**
      * Makes the command.
@@ -57,7 +64,13 @@ public final class DescribeCommand implements Callable<Integer>, Documented {
         OutputFormat format = context.format("describe", OUTPUTS);
         Description.Cli cli = Description.of(spec.root());
         if (format == OutputFormat.MD) {
-            context.print(ReferencePage.render(cli));
+            context.print(switch (page) {
+                case "commands" -> ReferencePage.render(cli);
+                case "limits" -> ReferencePage.limits(cli);
+                default -> throw new CliException(ExitCode.USAGE, "--page must be commands or limits");
+            });
+        } else if (!"commands".equals(page)) {
+            throw new CliException(ExitCode.USAGE, "--page goes with --output md");
         } else {
             context.println(Json.write(cli.toJson(), true));
         }

@@ -1,4 +1,4 @@
-# Report a problem with a device
+# Report a protocol anomaly
 
 1. Run `ethip probe DEVICE --file probe.json`. It only reads.
 2. Run the command that fails with `--anomaly-reports`. Keep the line that starts with `EtherNet/IP anomaly report`.

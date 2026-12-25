@@ -27,6 +27,22 @@ final class ReferencePage {
         return sb.toString();
     }
 
+    /** The page of the limits. */
+    static String limits(Description.Cli cli) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Limits\n\n");
+        sb.append("This page lists the limits of `ethip` and their defaults. A command that reaches a limit says so: it\n");
+        sb.append("does not cut a result without a message. Where a range is given, an option can change the limit.\n");
+        sb.append("`ethip describe` gives the same table in JSON. `ethip describe --output md --page limits` writes this\n");
+        sb.append("page.\n\n");
+        sb.append("| Item | Default | Range |\n|---|---|---|\n");
+        for (var r : cli.limits()) {
+            sb.append("| ").append(cell(r.item())).append(" | ").append(cell(r.defaultValue())).append(" | ")
+                    .append(r.range().isEmpty() ? "fixed" : cell(r.range())).append(" |\n");
+        }
+        return sb.toString();
+    }
+
     private static void section(StringBuilder sb, Description.Command c) {
         sb.append("\n## `").append(c.path()).append("`\n\n");
         sb.append(c.description()).append("\n\n");

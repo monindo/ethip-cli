@@ -1,4 +1,4 @@
-# Use site profiles
+# Use a site profile
 
 A site profile keeps the broadcast address, the originator, the timeout and the device aliases of one site.
 

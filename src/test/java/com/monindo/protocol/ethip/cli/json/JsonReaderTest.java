@@ -59,4 +59,15 @@ class JsonReaderTest {
                     assertThat(e.offset()).isPositive();
                 });
     }
+
+    @Test
+    void aNumberWithAHugeExponentIsRefused() throws JsonException {
+        // The first does not fit in a BigDecimal; the second would need a gigabyte as plain text.
+        for (String n : new String[] {"1e99999999999", "1e999999999", "-1.5E-999999999", "1e2147483647"}) {
+            assertThatThrownBy(() -> JsonReader.read(n)).as(n).isInstanceOf(JsonException.class)
+                    .hasMessageContaining("exponent");
+        }
+        assertThat(JsonReader.read("1.7976931348623157e308")).isEqualTo(new BigDecimal("1.7976931348623157e308"));
+        assertThat(JsonReader.read("4.9e-324")).isEqualTo(new BigDecimal("4.9e-324"));
+    }
 }

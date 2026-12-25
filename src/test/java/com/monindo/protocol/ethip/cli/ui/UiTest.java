@@ -169,4 +169,29 @@ class UiTest {
         assertThat(site.run("ui", "--duration", "x").code()).isEqualTo(2);
         assertThat(site.run("ui", "--listen", "127.0.0.1:1", "--duration", "1s").code()).isIn(0, 2);
     }
+
+    @Test
+    void aDefectGivesTheStatus500AndTheServerGoesOn() throws Exception {
+        UiServer.Runner failing = new UiServer.Runner() {
+            @Override
+            public UiServer.Outcome run(List<String> args) {
+                throw new IllegalStateException("secret detail");
+            }
+
+            @Override
+            public UiServer.Outcome change(List<String> args, com.monindo.protocol.ethip.cli.safety.Confirmer c) {
+                throw new IllegalStateException("secret detail");
+            }
+        };
+        try (UiServer ui = UiServer.start(new java.net.InetSocketAddress("127.0.0.1", 0), failing,
+                new UiServer.Info(null, null, "1"), java.time.Clock.systemUTC(), line -> { })) {
+            base = "http://127.0.0.1:" + ui.address().getPort();
+            cookie = send(HttpRequest.newBuilder(ui.url())).headers().firstValue("Set-Cookie").orElseThrow()
+                    .split(";")[0];
+            HttpResponse<String> r = post("/api/call", "{\"tool\":\"identify\",\"arguments\":{\"device\":\"127.0.0.1\"}}");
+            assertThat(r.statusCode()).isEqualTo(500);
+            assertThat(r.body()).doesNotContain("secret");
+            assertThat(send(page("/api/info")).statusCode()).isEqualTo(200);
+        }
+    }
 }

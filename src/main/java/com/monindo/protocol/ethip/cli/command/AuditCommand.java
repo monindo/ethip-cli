@@ -39,8 +39,11 @@ public final class AuditCommand implements Callable<Integer> {
     @Command(name = "log", description = "Show the changes that ethip sent or accepted on this computer.")
     public static final class Log extends BaseCommand {
 
-        @Option(names = "--limit", paramLabel = "N", defaultValue = "20", description = "The last N lines. "
-                + "Default: ${DEFAULT-VALUE}.")
+        @Option(names = "--session", paramLabel = "ID", description = "The changes of one session.")
+        private String session;
+
+        @Option(names = {"--last", "--limit"}, paramLabel = "N", defaultValue = "20", description = "The last N "
+                + "lines. Default: ${DEFAULT-VALUE}. --limit is the earlier name.")
         private int limit;
 
         /** Makes the command. */
@@ -52,12 +55,14 @@ public final class AuditCommand implements Callable<Integer> {
         public Integer call() {
             format();
             if (limit < 1) {
-                throw new CliException(ExitCode.USAGE, "--limit is 1 or more");
+                throw new CliException(ExitCode.USAGE, "--last is 1 or more");
             }
-            List<Map<String, Object>> all = AuditLog.read(context.session().audit().file());
+            List<Map<String, Object>> all = AuditLog.read(context.session().audit().file()).stream()
+                    .filter(l -> session == null || String.valueOf(l.get("session")).startsWith(session)).toList();
             List<Map<String, Object>> lines = all.subList(Math.max(0, all.size() - limit), all.size());
-            Table table = new Table("TIME", "VIA", "DEVICE", "SERVICE", "TARGET", "BEFORE", "SENT", "RESULT");
-            lines.forEach(l -> table.row(l.get("time"), l.get("via"), l.get("device"), l.get("service"),
+            Table table = new Table("TIME", "SESSION", "VIA", "DEVICE", "SERVICE", "TARGET", "BEFORE", "SENT",
+                    "RESULT");
+            lines.forEach(l -> table.row(l.get("time"), l.get("session"), l.get("via"), l.get("device"), l.get("service"),
                     l.get("target"), l.get("before"), l.get("sent"), l.get("result")));
             emitTable(map("file", context.session().audit().file().toString(), "lines", lines), table);
             return ExitCode.SUCCESS.code();

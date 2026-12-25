@@ -10,16 +10,20 @@ import com.monindo.protocol.ethip.cli.output.OutputFormat;
 import com.monindo.protocol.ethip.cli.output.Table;
 import com.monindo.protocol.ethip.cli.output.Text;
 import com.monindo.protocol.ethip.cli.resolve.Device;
+import com.monindo.protocol.ethip.cli.resolve.Networks;
 import com.monindo.protocol.ethip.cli.safety.AuditTrail;
 import com.monindo.protocol.ethip.cli.serve.ConfigWatch;
 import com.monindo.protocol.ethip.cli.serve.Serve;
 import com.monindo.protocol.ethip.cli.serve.ServeConfig;
 import com.monindo.protocol.ethip.cli.serve.ServeConfigReader;
+import com.monindo.protocol.ethip.cli.serve.StdinLines;
+import com.monindo.protocol.ethip.server.IpNetwork;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
@@ -46,11 +50,18 @@ public final class ServeCommand extends BaseCommand {
             + "authentication.")
     private String metrics;
 
+    @Option(names = "--metrics-allow-from", paramLabel = "ADDRESS", description = "A client address or network, "
+            + "such as 192.0.2.0/24, that may read the metrics; repeat it, at most 32 times. Needed when --metrics "
+            + "is not a loopback address. This computer may always read them.")
+    private List<String> metricsAllowFrom = new ArrayList<>();
+
     @Option(names = "--duration", paramLabel = "DURATION", description = "Stop after this time. Without it: until "
             + "Ctrl+C.")
     private String duration;
 
     private volatile Serve running;
+    /** One for the run: a reload keeps it. */
+    private final StdinLines input = new StdinLines(System.in);
 
     /** Makes the command. */
     public ServeCommand(Context context) {
@@ -80,13 +91,22 @@ public final class ServeCommand extends BaseCommand {
         Duration run = duration == null ? null : Durations.parse(duration).filter(d -> !d.isZero())
                 .orElseThrow(() -> new CliException(ExitCode.USAGE, "--duration is a duration, for example 10m"));
         InetSocketAddress metricsAt = metrics == null ? null : Device.address(metrics, 9464);
+        List<IpNetwork> readers = Networks.option("--metrics-allow-from", metricsAllowFrom);
+        if (metricsAt == null && !readers.isEmpty()) {
+            throw new CliException(ExitCode.USAGE, "--metrics-allow-from goes with --metrics");
+        }
+        if (metricsAt != null && readers.isEmpty() && !metricsAt.getAddress().isLoopbackAddress()) {
+            throw new CliException(ExitCode.USAGE, "--metrics: an address that is not loopback needs "
+                    + "--metrics-allow-from, because the metrics have no authentication");
+        }
         AuditTrail audit = context.session().audit();
         audit.open();
-        run(path, config, readOnly, run, metricsAt);
+        run(path, config, readOnly, run, metricsAt, readers);
         return ExitCode.SUCCESS.code();
     }
 
-    private void run(Path path, ServeConfig first, boolean readOnly, Duration run, InetSocketAddress metricsAt) {
+    private void run(Path path, ServeConfig first, boolean readOnly, Duration run, InetSocketAddress metricsAt,
+            List<IpNetwork> readers) {
         Semaphore reload = new Semaphore(0);
         Runnable ask = reload::release;
         ServeConfig config = first;
@@ -96,7 +116,7 @@ public final class ServeCommand extends BaseCommand {
         try {
             if (metricsAt != null) {
                 try {
-                    endpoint = MetricsEndpoint.start(metricsAt, () -> running.metrics());
+                    endpoint = MetricsEndpoint.start(metricsAt, readers, () -> running.metrics());
                 } catch (IOException e) {
                     throw new CliException(ExitCode.USAGE, "cannot serve metrics on " + Text.oneLine(metrics) + ": "
                             + e.getMessage());
@@ -139,8 +159,9 @@ public final class ServeCommand extends BaseCommand {
         try {
             running = started(next, readOnly);
             return next;
-        } catch (CliException e) {
-            context.diagnostic("reload failed, the old configuration stays: " + e.getMessage());
+        } catch (CliException | IllegalArgumentException | IllegalStateException e) {
+            context.diagnostic("reload failed, the old configuration stays: "
+                    + Text.oneLine(String.valueOf(e.getMessage())));
             running = started(old, readOnly);
             return old;
         }
@@ -163,12 +184,17 @@ public final class ServeCommand extends BaseCommand {
 
     private Serve started(ServeConfig config, boolean readOnly) {
         Serve serve = serve(config, readOnly);
+        boolean ok = false;
         try {
-            serve.start(System.in);
+            serve.start(input);
+            ok = true;
         } catch (UncheckedIOException e) {
-            serve.close();
             throw new CliException(ExitCode.USAGE, "cannot listen on " + config.bind() + ": "
                     + e.getCause().getMessage());
+        } finally {
+            if (!ok) {
+                serve.close();
+            }
         }
         InetSocketAddress at = serve.address();
         context.println("listening on " + at.getAddress().getHostAddress() + ":" + at.getPort() + " with "

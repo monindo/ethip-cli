@@ -1,6 +1,7 @@
 package com.monindo.protocol.ethip.cli.command;
 
 import com.monindo.protocol.ethip.cli.ExitCode;
+import com.monindo.protocol.ethip.cli.config.Limits;
 import com.monindo.protocol.ethip.cli.output.OutputFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,8 +28,9 @@ final class Description {
      *
      * @param root the root command
      * @param exitCodes every exit code
+     * @param limits the limits and their defaults
      */
-    record Cli(Command root, List<Exit> exitCodes) {
+    record Cli(Command root, List<Exit> exitCodes, List<Limits.Row> limits) {
 
         /** The JSON form: schema {@code ethip-cli/describe/1}. */
         Map<String, Object> toJson() {
@@ -44,6 +46,15 @@ final class Description {
                 codes.add(c);
             }
             m.put("exitCodes", codes);
+            List<Object> rows = new ArrayList<>();
+            for (Limits.Row r : limits) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("item", r.item());
+                row.put("default", r.defaultValue());
+                row.put("range", r.range().isEmpty() ? null : r.range());
+                rows.add(row);
+            }
+            m.put("limits", rows);
             return m;
         }
     }
@@ -112,7 +123,7 @@ final class Description {
         for (ExitCode c : ExitCode.values()) {
             codes.add(new Exit(c.code(), c.name().toLowerCase(Locale.ROOT).replace('_', '-'), c.meaning()));
         }
-        return new Cli(command(root), codes);
+        return new Cli(command(root), codes, Limits.ROWS);
     }
 
     private static Command command(CommandSpec spec) {

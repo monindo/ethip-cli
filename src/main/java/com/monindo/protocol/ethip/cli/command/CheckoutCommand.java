@@ -41,6 +41,9 @@ public final class CheckoutCommand extends BaseCommand {
     @Option(names = "--report", paramLabel = "FILE", description = "Also write a Markdown report.")
     private Path report;
 
+    @Option(names = "--junit", paramLabel = "FILE", description = "Write a JUnit XML report to this file.")
+    private Path junit;
+
     /** Makes the command. */
     public CheckoutCommand(Context context) {
         super(context, "checkout");
@@ -56,7 +59,24 @@ public final class CheckoutCommand extends BaseCommand {
             Optional<Expect> expect) {
     }
 
-    private record Outcome(String step, boolean passed, String detail) {
+    /**
+     * What a step gave.
+     *
+     * @param step the name of the step
+     * @param passed whether the value was the expected one
+     * @param error whether the step stopped on an error, so that it checked nothing
+     * @param detail what was read, or the error
+     * @param seconds how long the step took
+     */
+    record Outcome(String step, boolean passed, boolean error, String detail, double seconds) {
+
+        Outcome(String step, boolean passed, String detail) {
+            this(step, passed, false, detail, 0);
+        }
+
+        Outcome after(double time) {
+            return new Outcome(step, passed, error, detail, time);
+        }
     }
 
     @Override
@@ -78,7 +98,8 @@ public final class CheckoutCommand extends BaseCommand {
             // All the writes are confirmed once, before the first step.
             boolean[] confirmed = {!writes};
             for (Step s : steps) {
-                outcomes.add(run(gate, s, changes, confirmed));
+                long begin = System.nanoTime();
+                outcomes.add(run(gate, s, changes, confirmed).after((System.nanoTime() - begin) / 1e9));
             }
         }
         long failed = outcomes.stream().filter(o -> !o.passed()).count();
@@ -86,6 +107,10 @@ public final class CheckoutCommand extends BaseCommand {
         outcomes.forEach(o -> table.row(o.step(), o.passed() ? "pass" : "FAIL", o.detail()));
         if (report != null && !dry) {
             report(outcomes, failed);
+        }
+        if (junit != null && !dry) {
+            write(junit, JunitReport.of("checkout " + file.getFileName(), context.host().clock().instant(),
+                    outcomes));
         }
         emitTable(map("plan", file.toString(), "passed", outcomes.size() - failed, "failed", failed, "steps",
                 outcomes.stream().map(o -> map("step", o.step(), "passed", o.passed(), "detail", o.detail()))
@@ -121,7 +146,7 @@ public final class CheckoutCommand extends BaseCommand {
                 }
             }
         } catch (EthipException e) {
-            return new Outcome(s.name(), false, String.valueOf(e.getMessage()));
+            return new Outcome(s.name(), false, true, String.valueOf(e.getMessage()), 0);
         }
     }
 
@@ -141,7 +166,7 @@ public final class CheckoutCommand extends BaseCommand {
                 TimeUnit.MILLISECONDS.sleep(100);
             } catch (InterruptedException x) {
                 Thread.currentThread().interrupt();
-                return new Outcome(s.name(), false, "interrupted");
+                return new Outcome(s.name(), false, true, "interrupted", 0);
             }
         }
     }
@@ -167,10 +192,14 @@ public final class CheckoutCommand extends BaseCommand {
                 .append(" passed, ").append(failed).append(" failed.\n\n| Step | Result | Detail |\n|---|---|---|\n");
         outcomes.forEach(o -> sb.append("| ").append(cell(o.step())).append(" | ")
                 .append(o.passed() ? "pass" : "FAIL").append(" | ").append(cell(o.detail())).append(" |\n"));
+        write(report, sb.toString());
+    }
+
+    private void write(Path target, String text) {
         try {
-            SecureFiles.write(context.host().directory().resolve(report), sb.toString());
+            SecureFiles.write(context.host().directory().resolve(target), text);
         } catch (IOException e) {
-            throw new CliException(ExitCode.INTERNAL, "cannot write " + report + ": " + SecureFiles.reason(e));
+            throw new CliException(ExitCode.INTERNAL, "cannot write " + target + ": " + SecureFiles.reason(e));
         }
     }
 

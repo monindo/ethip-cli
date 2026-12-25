@@ -12,23 +12,27 @@ import com.monindo.protocol.ethip.cli.Session;
 import com.monindo.protocol.ethip.cli.config.Durations;
 import com.monindo.protocol.ethip.cli.output.Text;
 import com.monindo.protocol.ethip.cli.resolve.Device;
+import com.monindo.protocol.ethip.cli.resolve.Networks;
 import com.monindo.protocol.ethip.cli.resolve.TagList;
 import com.monindo.protocol.ethip.cli.resolve.Values;
 import com.monindo.protocol.ethip.server.EthipServer;
+import com.monindo.protocol.ethip.server.IpNetwork;
 import com.monindo.protocol.ethip.server.WritePolicy;
 import com.monindo.protocol.ethip.server.logix.TagStore;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
 /** {@code ethip sim}: be a Logix-like device that holds the tags of a tag list. */
-@Command(name = "sim", description = "Simulate a device that holds the tags of a tag list, with value 0. Clients can "
-        + "write them: every tag is writable. Use it for tests, never as a real controller.")
+@Command(name = "sim", description = "Simulate a device that holds the tags of a tag list, with value 0. Writes "
+        + "are refused unless --allow-write names the client; then every tag is writable. Use it for tests, never "
+        + "as a real controller.")
 public final class SimCommand extends BaseCommand {
 
     /** Most elements of one tag of the simulator. */
@@ -44,6 +48,10 @@ public final class SimCommand extends BaseCommand {
     @Option(names = "--bind", paramLabel = "ADDRESS", required = true, description = "The address to listen on, "
             + "host[:port], for example 127.0.0.1:44818.")
     private String bind;
+
+    @Option(names = "--allow-write", paramLabel = "ADDRESS", description = "A client address or network, such as "
+            + "192.0.2.0/24, that may write every tag; repeat it, at most 32 times. Default: every write is refused.")
+    private List<String> allowWrite = new ArrayList<>();
 
     @Option(names = "--name", paramLabel = "NAME", defaultValue = "ethip-sim", description = "The product name.")
     private String name;
@@ -88,6 +96,8 @@ public final class SimCommand extends BaseCommand {
             list.problems().forEach(context::diagnostic);
             throw new CliException(ExitCode.USAGE, file + " has problems: run 'ethip tags check'");
         }
+        List<IpNetwork> allowed = Networks.option("--allow-write", allowWrite);
+        List<IpNetwork> writers = context.session().readOnlyReason().isPresent() ? List.of() : allowed;
         InetSocketAddress address = Device.address(bind, 44818);
         TagStore store = new TagStore();
         int skipped = define(store, list);
@@ -96,14 +106,17 @@ public final class SimCommand extends BaseCommand {
         }
         DeviceIdentity identity = new DeviceIdentity(vendor.vendorId(), 14, 1, 1, 0, 0, vendor.serial(), name, 3);
         try (EthipServer server = EthipServer.builder().bindAddress(address).identity(identity).tags(store)
-                .policy(WritePolicy.builder().allowAllTags().build())
+                .policy(writers.isEmpty() ? WritePolicy.denyAll() : WritePolicy.builder().allowAllTags().build())
+                .writeHandler(write -> CompletableFuture.completedFuture(
+                        writers.stream().anyMatch(n -> n.contains(write.peer().getAddress()))))
                 .ignoreDataAfterTagWrite(acceptExtraData)
                 .anomalyReports(context.options().anomalyReports())
                 .diagnostics(context::libraryEvent).build()) {
             server.start();
             InetSocketAddress at = server.address();
             context.println("listening on " + at.getAddress().getHostAddress() + ":" + at.getPort() + " with "
-                    + store.tags().size() + " tags. Ctrl+C stops.");
+                    + store.tags().size() + " tags; " + (writers.isEmpty() ? "every write is refused"
+                            : "writes are accepted from " + writers.size() + " network(s)") + ". Ctrl+C stops.");
             if (skipped > 0) {
                 context.note("note: " + skipped + " structure tags and program tags are not simulated.");
             }

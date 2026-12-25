@@ -18,11 +18,12 @@ Speed,REAL,1
 In the first terminal, run:
 
 ```bash
-ethip --originator 1:2 sim --tags tags.csv --bind 127.0.0.1:44818
+ethip --originator 1:2 sim --tags tags.csv --bind 127.0.0.1:44818 --allow-write 127.0.0.1
 ```
 
 `--originator` gives the identity of the simulated device. `1:2` is for this test only.
-The simulator prints `listening on 127.0.0.1:44818 with 2 tags.` and waits.
+`--allow-write` lets this computer write the tags. Without it, the simulator refuses every write.
+The simulator prints `listening on 127.0.0.1:44818 with 2 tags; writes are accepted from 1 network(s).` and waits.
 
 ## 3. Find the device
 

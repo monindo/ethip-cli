@@ -1,10 +1,13 @@
-# Documentation
+# Documentation of ethip-cli
 
-## Tutorial
+Start with [Read your first value](tutorials/read-your-first-value.md). Then use the how-to guides for a task, the
+reference for exact names and defaults, and the explanation to understand the design.
+
+## Tutorials
 
 | Page | Content |
 |---|---|
-| [Read your first value](tutorials/first-value.md) | Start a simulated controller, find it, read a tag and write it |
+| [Read your first value](tutorials/read-your-first-value.md) | Start a simulated controller, find it, read a tag and write it |
 | [Publish the value of a script](tutorials/publish-a-script-value.md) | Make a device whose tag comes from a script |
 
 ## How-to guides
@@ -14,31 +17,44 @@
 | [Find devices](how-to/find-devices.md) | Discovery, identity, and the slot of a controller |
 | [Read and write data](how-to/read-and-write.md) | Tags, PCCC addresses, attributes, and safe changes |
 | [Work with tag lists](how-to/tag-lists.md) | Export, check, compare and simulate a tag list |
-| [Serve your values as a device](how-to/serve-values.md) | Writes, reload, metrics and containers |
-| [Survey a network and find changes](how-to/survey-and-compare.md) | Survey, snapshot, compare, simulate and check health |
-| [Undo a change and run a checkout plan](how-to/change-and-undo.md) | Audit trail, undo and commissioning checks |
+| [Run serve as a service](how-to/run-serve-as-a-service.md) | Writes, reload, metrics and containers |
+| [Survey a site](how-to/survey-a-site.md) | Survey, snapshot, compare, simulate and check health |
+| [Undo a change](how-to/undo-a-change.md) | Audit trail and undo |
 | [Receive and send I/O data](how-to/io-connections.md) | Class 1 connections |
-| [Give the tools to an AI agent with MCP](how-to/use-mcp.md) | The MCP server and its write list |
-| [Explore devices in a web browser](how-to/explore-in-a-browser.md) | The local web explorer |
-| [Report a problem with a device](how-to/report-a-problem.md) | Probe and anomaly reports |
-| [Use site profiles](how-to/site-profiles.md) | Keep the settings of a site in one file |
-| [Give the skills to an AI agent](how-to/agent-skills.md) | Install the agent skills |
+| [Connect an AI agent with MCP](how-to/connect-an-ai-agent-with-mcp.md) | The MCP server and its write list |
+| [Explore devices in a browser](how-to/explore-devices-in-a-browser.md) | The local web explorer |
+| [Report a protocol anomaly](how-to/report-a-protocol-anomaly.md) | Probe and anomaly reports |
+| [Use a site profile](how-to/use-a-site-profile.md) | Keep the settings of a site in one file |
+| [Install agent skills](how-to/install-agent-skills.md) | Install the agent skills |
+| [Run a checkout plan](how-to/run-a-checkout-plan.md) | Check tags against expected values, with a report |
 
 ## Reference
 
 | Page | Content |
 |---|---|
 | [Command reference](reference/commands.md) | Every command, its options and outputs, and the exit codes |
-| [The configuration of `serve`](reference/serve-configuration.md) | Every key of the configuration file |
+| [Configuration of serve](reference/serve-configuration.md) | Every key of the configuration file |
+| [Checkout plan](reference/checkout-plan.md) | Every key of the file of `checkout` |
+| [Configuration](reference/configuration.md) | Settings, environment variables, directories and site profiles |
+| [Limits](reference/limits.md) | The limits of the commands and their defaults |
+| [MCP server](reference/mcp.md) | The tools of the MCP server, their arguments and results |
+| [Output](reference/output.md) | Formats, JSON documents, exit codes and the audit trail |
 
 ## Explanation
 
 | Page | Content |
 |---|---|
-| [How `ethip` guards changes](explanation/safety-model.md) | The steps that every change passes |
+| [Safety rules](explanation/safety.md) | The steps that every change passes |
 
 ## Security
 
 EtherNet/IP has no authentication and no encryption. Use `ethip` on a network that only trusted devices can reach.
 A change command asks for confirmation before it sends. That protects you from a mistake, not from another computer
 on the network.
+
+## Maintenance
+
+`reference/commands.md` and `reference/limits.md` are the output of `ethip describe --output md --page
+commands|limits`. Do not edit them. The other pages describe the current code: update a page when a command, a default
+or a behaviour that it describes changes. `DocsConsistencyTest` checks that every page is in this index and that its
+links resolve.

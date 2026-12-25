@@ -192,7 +192,7 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/audit-health/1`.
 Show the changes that ethip sent or accepted on this computer.
 
 ```text
-ethip audit log [--help] [--limit=N] [GLOBAL OPTIONS]
+ethip audit log [--help] [--session=ID] [--limit=N] [GLOBAL OPTIONS]
 ```
 
 Output formats: `table`, `json`. JSON schema: `ethip-cli/audit-log/1`.
@@ -200,7 +200,8 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/audit-log/1`.
 | Option | Value | Description |
 |---|---|---|
 | `-h`, `--help` |  | Show the help of this command. |
-| `--limit` | `N` | The last N lines. Default: 20. Default: `20`. |
+| `--session` | `ID` | The changes of one session. |
+| `--last`, `--limit` | `N` | The last N lines. Default: 20. --limit is the earlier name. Default: `20`. |
 
 ## `ethip chassis`
 
@@ -226,7 +227,7 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/chassis/1`.
 Run the steps of a checkout plan: read and compare, or write, check and write the earlier value back.
 
 ```text
-ethip checkout [--help] [--report=FILE] [GLOBAL OPTIONS] PLAN
+ethip checkout [--help] [--report=FILE] [--junit=FILE] [GLOBAL OPTIONS] PLAN
 ```
 
 Output formats: `table`, `json`. JSON schema: `ethip-cli/checkout/1`.
@@ -239,6 +240,7 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/checkout/1`.
 |---|---|---|
 | `-h`, `--help` |  | Show the help of this command. |
 | `--report` | `FILE` | Also write a Markdown report. |
+| `--junit` | `FILE` | Write a JUnit XML report to this file. |
 
 ## `ethip completion`
 
@@ -260,10 +262,10 @@ Output formats: `table`.
 
 ## `ethip describe`
 
-Describe every command, its options and outputs, and the exit codes: in JSON for programs and agents, or as the Markdown command reference.
+Describe every command, its options and outputs, the exit codes and the limits: in JSON for programs and agents, or as the Markdown reference pages.
 
 ```text
-ethip describe [--help] [GLOBAL OPTIONS]
+ethip describe [--help] [--page=PAGE] [GLOBAL OPTIONS]
 ```
 
 Output formats: `json`, `md`. JSON schema: `ethip-cli/describe/1`.
@@ -271,6 +273,7 @@ Output formats: `json`, `md`. JSON schema: `ethip-cli/describe/1`.
 | Option | Value | Description |
 |---|---|---|
 | `-h`, `--help` |  | Show the help of this command. |
+| `--page` | `PAGE` | With --output md: the page to write: commands (the command reference) or limits. Default: commands. Default: `commands`. |
 
 ## `ethip diff`
 
@@ -616,7 +619,7 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/reset/1`.
 Be a device with the tags and assemblies of a configuration file, their values from scripts, files, HTTP, standard input or generators.
 
 ```text
-ethip serve [--help] [--check] [--watch-config] [--metrics=ADDRESS:PORT] [--duration=DURATION] [GLOBAL OPTIONS] FILE
+ethip serve [--help] [--check] [--watch-config] [--metrics=ADDRESS:PORT] [--metrics-allow-from=ADDRESS] [--duration=DURATION] [GLOBAL OPTIONS] FILE
 ```
 
 Output formats: `table`, `json`. JSON schema: `ethip-cli/serve/1`.
@@ -631,6 +634,7 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/serve/1`.
 | `--check` |  | Check the file and run each source once; open no socket. |
 | `--watch-config` |  | Reload the file when it changes. SIGHUP also reloads. |
 | `--metrics` | `ADDRESS:PORT` | Serve metrics on this address, without authentication. |
+| `--metrics-allow-from` | `ADDRESS` | A client address or network, such as 192.0.2.0/24, that may read the metrics; repeat it, at most 32 times. Needed when --metrics is not a loopback address. This computer may always read them. |
 | `--duration` | `DURATION` | Stop after this time. Without it: until Ctrl+C. |
 
 ## `ethip service`
@@ -657,10 +661,10 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/service/1`.
 
 ## `ethip sim`
 
-Simulate a device that holds the tags of a tag list, with value 0. Clients can write them: every tag is writable. Use it for tests, never as a real controller.
+Simulate a device that holds the tags of a tag list, with value 0. Writes are refused unless --allow-write names the client; then every tag is writable. Use it for tests, never as a real controller.
 
 ```text
-ethip sim [--help] [--tags=FILE] [--from=SNAPSHOT] --bind=ADDRESS [--name=NAME] [--accept-extra-data] [--duration=DURATION] [GLOBAL OPTIONS]
+ethip sim [--help] [--tags=FILE] [--from=SNAPSHOT] --bind=ADDRESS [--allow-write=ADDRESS] [--name=NAME] [--accept-extra-data] [--duration=DURATION] [GLOBAL OPTIONS]
 ```
 
 Output formats: `table`.
@@ -671,6 +675,7 @@ Output formats: `table`.
 | `--tags` | `FILE` | A tag list, CSV or JSON. |
 | `--from` | `SNAPSHOT` | A snapshot: its tags and their values. Give --tags or --from. |
 | `--bind` | `ADDRESS` | The address to listen on, host[:port], for example 127.0.0.1:44818. |
+| `--allow-write` | `ADDRESS` | A client address or network, such as 192.0.2.0/24, that may write every tag; repeat it, at most 32 times. Default: every write is refused. |
 | `--name` | `NAME` | The product name. Default: `ethip-sim`. |
 | `--accept-extra-data` |  | Accept a tag write that holds more octets than its values declare, and ignore the rest. Some clients send such writes. Default: refuse them. |
 | `--duration` | `DURATION` | Stop after this time. Without it: until Ctrl+C. |
@@ -1052,17 +1057,18 @@ ethip ui [--help] [--listen=ADDRESS:PORT] [--duration=DURATION] [GLOBAL OPTIONS]
 
 ## `ethip undo`
 
-Write back the value that the last change of the audit trail replaced, when the device still holds the value sent. Each run goes one change further back.
+Write back what a session changed: by default the last one. A value that changed since is left as it is, and listed.
 
 ```text
-ethip undo [--help] [GLOBAL OPTIONS]
+ethip undo [--help] [--session=ID] [GLOBAL OPTIONS]
 ```
 
-Output formats: `table`, `json`. JSON schema: `ethip-cli/undo/1`.
+Output formats: `table`, `json`. JSON schema: `ethip-cli/undo/2`.
 
 | Option | Value | Description |
 |---|---|---|
 | `-h`, `--help` |  | Show the help of this command. |
+| `--session` | `ID` | The session, as 'ethip audit log' shows it. Default: the last session that changed something and is not an undo. |
 
 ## `ethip version`
 

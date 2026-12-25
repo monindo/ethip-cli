@@ -120,7 +120,7 @@ class ServeTest {
                     """.formatted(web.getAddress().getPort()));
             try (Serve serve = serve(config, false)) {
                 String lines = "{\"tag\":\"Piped\",\"value\":9}\n\nnot json\n{\"assembly\":101,\"value\":\"0a0b\"}";
-                serve.start(new ByteArrayInputStream(lines.getBytes(StandardCharsets.UTF_8)));
+                serve.start(new StdinLines(new ByteArrayInputStream(lines.getBytes(StandardCharsets.UTF_8))));
                 await(() -> read(serve, "Script").contains("\"value\":42") && warnings.size() >= 2
                         && read(serve, "Web").contains("21.5") && read(serve, "Piped").contains("\"value\":9"));
                 assertThat(read(serve, "Fixed")).contains("\"value\":-5");
@@ -149,17 +149,17 @@ class ServeTest {
                   - { instance: 100, size: 2, writable: true }
                 """;
         try (Serve serve = serve(config(tags), false)) {
-            serve.start(System.in);
+            serve.start(new StdinLines(System.in));
             assertThat(serve.writers()).isEmpty();
             assertThat(client.run("--yes", "write", device(serve), "Setpoint", "2").code()).isEqualTo(4);
         }
         try (Serve serve = serve(config("writes: { allow-from: [192.0.2.0/24] }\n" + tags), false)) {
-            serve.start(System.in);
+            serve.start(new StdinLines(System.in));
             assertThat(client.run("--yes", "write", device(serve), "Setpoint", "2").code()).isEqualTo(4);
         }
         String allowed = "writes: { allow-from: [127.0.0.1] }\nstate-dir: kept\n" + tags;
         try (Serve serve = serve(config(allowed), false)) {
-            serve.start(System.in);
+            serve.start(new StdinLines(System.in));
             assertThat(client.run("--yes", "write", device(serve), "Setpoint", "2.5").code()).isZero();
             assertThat(client.run("--yes", "write", device(serve), "Fixed", "2").code()).isEqualTo(4);
             assertThat(client.run("--yes", "assembly", "set", device(serve), "100", "beef").code()).isZero();
@@ -173,12 +173,12 @@ class ServeTest {
         }
         assertThat(audit).anyMatch(l -> l.get("result").equals("accepted") && l.get("target").equals("Setpoint"));
         try (Serve serve = serve(config(allowed), false)) {
-            serve.start(System.in);
+            serve.start(new StdinLines(System.in));
             assertThat(read(serve, "Setpoint")).contains("2.5");
             assertThat(client.run("assembly", "get", device(serve), "100").out()).contains("beef");
         }
         try (Serve serve = serve(config(allowed), true)) {
-            serve.start(System.in);
+            serve.start(new StdinLines(System.in));
             assertThat(client.run("--yes", "write", device(serve), "Setpoint", "3").code()).isEqualTo(4);
         }
     }
@@ -199,7 +199,7 @@ class ServeTest {
                     on-write: { exec: [/bin/sh, -c, "exit 1"], on-failure: keep }
                 """.replace("out.txt", dir.resolve("out.txt").toString());
         try (Serve serve = serve(config(body), false)) {
-            serve.start(System.in);
+            serve.start(new StdinLines(System.in));
             assertThat(client.run("--yes", "write", device(serve), "Boost", "7").code()).isZero();
             assertThat(Files.readString(dir.resolve("out.txt"))).startsWith("Boost 7\n")
                     .contains("ethip-cli/serve-write/1");
@@ -311,7 +311,7 @@ class ServeTest {
         try (Serve serve = serve(config, false)) {
             assertThat(serve.check()).containsExactly("Missing", "Big", "NoWeb", "Slow", "NoProgram",
                     "assembly/2", "assembly/3");
-            serve.start(System.in);
+            serve.start(new StdinLines(System.in));
             assertThat(warnings).anyMatch(w -> w.contains("state file"));
         }
     }
@@ -356,5 +356,125 @@ class ServeTest {
                 .isInstanceOf(CliException.class);
         Files.writeString(dir.resolve("serve.yaml"), "network: { bind: 127.0.0.1 }\n");
         assertThatThrownBy(() -> ServeConfigReader.read(dir.resolve("serve.yaml"))).hasMessageContaining("device");
+    }
+
+    @Test
+    void aProgramThatDoesNotReadItsInputIsStopped() throws Exception {
+        long t0 = System.nanoTime();
+        CompletableFuture<Scripts.Result> run = CompletableFuture.supplyAsync(() -> {
+            try {
+                return Scripts.run(List.of("/bin/sh", "-c", "sleep 8"), Map.of("PATH", "/usr/bin:/bin"),
+                        new byte[1 << 20], Duration.ofMillis(300), 100);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertThat(run.get(20, TimeUnit.SECONDS).timedOut()).isTrue();
+        assertThat(Duration.ofNanos(System.nanoTime() - t0)).isLessThan(Duration.ofSeconds(5));
+    }
+
+    @Test
+    void aProgramReadsAllOfALargeInput() throws Exception {
+        Scripts.Result r = Scripts.run(List.of("/bin/sh", "-c", "wc -c"), Map.of("PATH", "/usr/bin:/bin"),
+                new byte[1 << 20], Duration.ofSeconds(20), 100);
+        assertThat(r.ok()).isTrue();
+        assertThat(r.text().strip()).isEqualTo("1048576");
+    }
+
+    @Test
+    void aBadLineDoesNotEndTheInput() throws Exception {
+        ServeConfig config = config("tags: [ { name: Piped, type: DINT, source: { stdin: true } } ]\n");
+        try (Serve serve = serve(config, false)) {
+            String lines = "{\"tag\":\"Piped\",\"value\":1e99999999999}\n{\"tag\":\"Piped\",\"value\":1e999999999}\n"
+                    + "{\"tag\":\"Piped\",\"value\":9}\n";
+            serve.start(new StdinLines(new ByteArrayInputStream(lines.getBytes(StandardCharsets.UTF_8))));
+            await(() -> read(serve, "Piped").contains("\"value\":9"));
+            assertThat(warnings).hasSize(2).allMatch(w -> w.startsWith("standard input"));
+        }
+    }
+
+    @Test
+    void aDamagedStateFileGivesTheConfiguredValues() throws Exception {
+        Path state = Files.createDirectory(dir.resolve("state"));
+        Files.setPosixFilePermissions(state, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        com.monindo.protocol.ethip.cli.config.SecureFiles.write(state.resolve("values.json"),
+                "{\"schema\":\"ethip-cli/serve-state/1\",\"values\":{\"A\":\"07000000\",\"B\":\"zzzzzzzz\"}}");
+        ServeConfig config = config("""
+                state-dir: state
+                writes: { allow-from: [ 127.0.0.1 ] }
+                tags:
+                  - { name: A, type: DINT, writable: true }
+                  - { name: B, type: DINT, writable: true }
+                """);
+        try (Serve serve = serve(config, false)) {
+            serve.start(new StdinLines(System.in));
+            assertThat(read(serve, "A")).contains("\"value\":0");
+            assertThat(warnings).anyMatch(w -> w.contains("state file"));
+        }
+    }
+
+    @Test
+    void aReloadKeepsStandardInput() throws Exception {
+        ServeConfig config = config("tags: [ { name: Piped, type: DINT, source: { stdin: true } } ]\n");
+        try (java.io.PipedOutputStream out = new java.io.PipedOutputStream()) {
+            StdinLines in = new StdinLines(new java.io.PipedInputStream(out));
+            try (Serve first = serve(config, false)) {
+                first.start(in);
+                line(out, 1);
+                await(() -> read(first, "Piped").contains("\"value\":1"));
+            }
+            line(out, 2);
+            try (Serve second = serve(config, false)) {
+                second.start(in);
+                await(() -> read(second, "Piped").contains("\"value\":2"));
+                line(out, 3);
+                await(() -> read(second, "Piped").contains("\"value\":3"));
+            }
+        }
+        assertThat(warnings).isEmpty();
+    }
+
+    private static void line(java.io.OutputStream out, int value) throws IOException {
+        out.write(("{\"tag\":\"Piped\",\"value\":" + value + "}\n").getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    @Test
+    void aProgramThatWritesManyWarningsEnds() throws Exception {
+        Scripts.Result r = Scripts.run(List.of("/bin/sh", "-c", "i=0; while [ $i -lt 5000 ]; do "
+                + "echo 'a warning of forty characters, or nearly' >&2; i=$((i+1)); done; echo 5"),
+                Map.of("PATH", "/usr/bin:/bin"), new byte[0], Duration.ofSeconds(5), 100);
+        assertThat(r.why(Duration.ofSeconds(5), 100)).contains("status 0: a warning");
+        assertThat(r.text().strip()).isEqualTo("5");
+    }
+
+    @Test
+    void closeKeepsTheLastAcceptedWrite() throws Exception {
+        ServeConfig config = config("""
+                state-dir: kept
+                writes: { allow-from: [ 127.0.0.1 ] }
+                tags: [ { name: A, type: DINT, writable: true } ]
+                """);
+        Path state = dir.resolve("kept/values.json");
+        int last = 200;
+        try (Serve serve = serve(config, false);
+                com.monindo.protocol.ethip.client.EthipClient c =
+                        com.monindo.protocol.ethip.client.EthipClient.builder().build()) {
+            serve.start(new StdinLines(System.in));
+            c.connect();
+            var logix = c.logix(new com.monindo.protocol.ethip.client.EthipTarget(serve.address(),
+                    com.monindo.protocol.ethip.Route.none()));
+            for (int i = 1; i <= last; i++) {
+                logix.writeTag(new com.monindo.protocol.ethip.TagName("A"),
+                        com.monindo.protocol.ethip.TagValue.of(CipType.DINT, i)).toCompletableFuture()
+                        .get(10, TimeUnit.SECONDS);
+            }
+        }
+        String kept = Files.readString(state);
+        assertThat(kept).contains("c8000000");
+        // Nothing of the closed device writes the file later, when a new one uses it.
+        Files.writeString(state, "new");
+        Thread.sleep(500);
+        assertThat(Files.readString(state)).isEqualTo("new");
     }
 }

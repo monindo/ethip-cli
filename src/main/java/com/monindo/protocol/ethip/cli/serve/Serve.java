@@ -20,10 +20,7 @@ import com.monindo.protocol.ethip.server.IpNetwork;
 import com.monindo.protocol.ethip.server.WritePolicy;
 import com.monindo.protocol.ethip.server.WriteRequest;
 import com.monindo.protocol.ethip.server.logix.TagStore;
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -68,7 +65,10 @@ public final class Serve implements AutoCloseable {
     private final List<Thread> threads = new ArrayList<>();
     private final HttpFetch http = new HttpFetch(Duration.ofSeconds(5));
     private EthipServer server;
+    private StdinLines input;
     private volatile boolean closed;
+    /** The state file belongs to the next device of the run. Guarded by this. */
+    private boolean kept;
 
     /**
      * A device that does not listen yet.
@@ -111,10 +111,10 @@ public final class Serve implements AutoCloseable {
     /**
      * Restores the kept writes, listens, and starts the sources.
      *
-     * @param identityInput standard input, for {@code stdin} sources
+     * @param stdin standard input, for {@code stdin} sources; the devices of one run share it
      * @throws java.io.UncheckedIOException if the address cannot be used
      */
-    public void start(InputStream identityInput) {
+    public void start(StdinLines stdin) {
         restore();
         WritePolicy.Builder policy = WritePolicy.builder();
         boolean writes = !readOnly && !config.allowFrom().isEmpty();
@@ -137,17 +137,18 @@ public final class Serve implements AutoCloseable {
         assemblies.values().forEach(b::assembly);
         server = b.build();
         server.start();
-        boolean stdin = false;
+        boolean lines = false;
         for (ServeConfig.Item item : config.items()) {
             Optional<ServeConfig.Source> source = item.source();
             if (source.isEmpty()) {
                 continue;
             }
-            stdin |= source.get() instanceof ServeConfig.Source.Stdin;
+            lines |= source.get() instanceof ServeConfig.Source.Stdin;
             source.get().every().ifPresent(period -> thread("ethip-serve-source", () -> poll(item, period)));
         }
-        if (stdin) {
-            thread("ethip-serve-stdin", () -> lines(identityInput));
+        if (lines) {
+            input = stdin;
+            stdin.attach(this);
         }
     }
 
@@ -169,10 +170,14 @@ public final class Serve implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
+        if (input != null) {
+            input.detach(this);
+        }
         threads.forEach(Thread::interrupt);
         if (server != null) {
             server.close();
         }
+        keepLastWrites();
         for (Thread t : threads) {
             try {
                 t.join(1_000);
@@ -233,6 +238,10 @@ public final class Serve implements AutoCloseable {
             return false;
         } catch (IOException | IllegalArgumentException e) {
             status(item, false, e instanceof IOException io ? SecureFiles.reason(io) : e.getMessage());
+            return false;
+        } catch (RuntimeException e) {
+            // The source must show as failed and run again, not keep its last value in silence.
+            status(item, false, "internal error: " + e);
             return false;
         }
     }
@@ -333,30 +342,13 @@ public final class Serve implements AutoCloseable {
         }
     }
 
-    /** JSON lines: {@code {"tag":"Name","value":1}} or {@code {"assembly":100,"value":"0a0b"}}. */
-    private void lines(InputStream in) {
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            StringBuilder line = new StringBuilder();
-            int c;
-            while (!closed && (c = r.read()) >= 0) {
-                if (c != '\n') {
-                    if (line.length() <= Limits.MAX_SOURCE_BYTES) {
-                        line.append((char) c);
-                    }
-                    continue;
-                }
-                accept(line.toString());
-                line.setLength(0);
-            }
-            if (!line.isEmpty()) {
-                accept(line.toString());
-            }
-        } catch (IOException e) {
-            sinks.warning().accept("standard input: " + SecureFiles.reason(e));
-        }
+    /** Standard input cannot be read any more. */
+    void inputFailed(IOException e) {
+        sinks.warning().accept("standard input: " + SecureFiles.reason(e));
     }
 
-    private void accept(String line) {
+    /** One JSON line: {@code {"tag":"Name","value":1}} or {@code {"assembly":100,"value":"0a0b"}}. */
+    void accept(String line) {
         if (line.isBlank()) {
             return;
         }
@@ -377,6 +369,8 @@ public final class Serve implements AutoCloseable {
             status(item, true, "");
         } catch (JsonException | IllegalArgumentException e) {
             sinks.warning().accept(Text.oneLine("standard input: " + e.getMessage()));
+        } catch (RuntimeException e) {
+            sinks.warning().accept(Text.oneLine("standard input: internal error: " + e));
         }
     }
 
@@ -465,8 +459,19 @@ public final class Serve implements AutoCloseable {
 
     // ---- kept writes
 
+    /**
+     * Saves the writes whose notification still waits, once the server takes no more. A notification that runs later
+     * must not write the file: after a reload, another device uses it.
+     */
+    private synchronized void keepLastWrites() {
+        if (accepted.get() > 0) {
+            save();
+        }
+        kept = true;
+    }
+
     private synchronized void save() {
-        if (config.stateDir().isEmpty()) {
+        if (kept || config.stateDir().isEmpty()) {
             return;
         }
         Map<String, Object> values = new LinkedHashMap<>();
@@ -496,14 +501,17 @@ public final class Serve implements AutoCloseable {
         try {
             Object values = JsonReader.readObject(SecureFiles.read(stateFile(), Limits.FILE_BYTES)).get("values");
             if (values instanceof Map<?, ?> m) {
+                // All values are read before one is used: a damaged file changes nothing.
+                Map<ServeConfig.Item, CipData> kept = new LinkedHashMap<>();
                 m.forEach((name, hex) -> {
                     ServeConfig.Item item = byName.get(String.valueOf(name));
                     if (item != null && item.writable() && String.valueOf(hex).length() == 2 * item.size()) {
-                        store(item, Values.hex(String.valueOf(hex)));
+                        kept.put(item, Values.hex(String.valueOf(hex)));
                     }
                 });
+                kept.forEach(this::store);
             }
-        } catch (IOException | JsonException e) {
+        } catch (IOException | JsonException | CliException | IllegalArgumentException e) {
             sinks.warning().accept("the state file cannot be read; the configured values are used");
         }
     }

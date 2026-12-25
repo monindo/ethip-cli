@@ -271,7 +271,7 @@ public final class McpServer {
                     continue;
                 }
                 if (!text.isBlank()) {
-                    handle(text);
+                    guarded(text);
                 }
             }
         } finally {
@@ -341,6 +341,16 @@ public final class McpServer {
             byte[] b = line.toByteArray();
             int n = b.length > 0 && b[b.length - 1] == '\r' ? b.length - 1 : b.length;
             return Optional.of(new Line(n == b.length ? b : Arrays.copyOf(b, n), false));
+        }
+    }
+
+    /** A defect that one message reaches must not end the session. */
+    private void guarded(String text) {
+        try {
+            handle(text);
+        } catch (RuntimeException e) {
+            trace.accept("mcp: " + Text.oneLine(String.valueOf(e)));
+            error(null, -32603, "internal error", null);
         }
     }
 
@@ -722,6 +732,14 @@ public final class McpServer {
             send(response(id, result(modern, r)));
         } catch (IOException e) {
             send(response(id, result(modern, toolError(Text.oneLine(String.valueOf(e.getMessage()))))));
+        } catch (RuntimeException e) {
+            // Without an answer the client would wait for this call forever.
+            trace.accept("mcp: " + tool.name() + ": " + Text.oneLine(String.valueOf(e)));
+            if (!stop.get()) {
+                send(response(id, result(modern, toolError("internal error of the command"
+                        + (approval == null ? "" : ": the change may have been sent. Read the value before you try "
+                        + "again")))));
+            }
         }
     }
 

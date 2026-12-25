@@ -17,6 +17,17 @@ class OutputTest {
     }
 
     @Test
+    void csvCellsThatStartAFormulaAreNeutralised() {
+        for (String formula : new String[] {"=cmd", "+cmd", "-cmd", "@cmd", "\tcmd", "\rcmd", "=1+1", "-1+cmd"}) {
+            assertThat(Csv.parse(Csv.line(List.of(formula)).replace("\r\n", ""))).as(formula)
+                    .first().asString().startsWith("'");
+        }
+        for (String plain : new String[] {"-1", "+2.5", "-1.0E-5", "-Infinity", "a=b", "'=x", ""}) {
+            assertThat(Csv.field(plain)).isEqualTo(plain);
+        }
+    }
+
+    @Test
     void csvQuotesAndParsesBack() {
         String line = Csv.line(Arrays.asList("a,b", "say \"hi\"", " pad ", null, "x"));
         assertThat(line).isEqualTo("\"a,b\",\"say \"\"hi\"\"\",\" pad \",,x\r\n");

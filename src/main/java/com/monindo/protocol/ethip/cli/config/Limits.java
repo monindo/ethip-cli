@@ -1,8 +1,12 @@
 package com.monindo.protocol.ethip.cli.config;
 
 import java.time.Duration;
+import java.util.List;
 
-/** The limits of the CLI. A limit that is reached is reported, never cut silently. */
+/**
+ * The limits of the CLI. A limit that is reached is reported, never cut silently. {@link #ROWS} is what
+ * {@code ethip describe} shows.
+ */
 public final class Limits {
 
     /** Size of the audit trail file before it rotates. */
@@ -30,8 +34,45 @@ public final class Limits {
     public static final int MAX_SOURCE_BYTES = 64 << 10;
     /** Most scripts that run for writes at the same time. */
     public static final int MAX_WRITE_SCRIPTS = 4;
+    /** Most addresses or networks of one allow-list option. */
+    public static final int MAX_ALLOWED_NETWORKS = 32;
     /** Shortest period of a source. */
     public static final Duration MIN_SOURCE_PERIOD = Duration.ofSeconds(1);
+
+    /**
+     * One limit, for the reference.
+     *
+     * @param item what is limited
+     * @param defaultValue the default, or the fixed value
+     * @param range the values that an option can give; empty when the limit is fixed
+     */
+    public record Row(String item, String defaultValue, String range) {
+    }
+
+    /** The limits, in the order of the reference page. */
+    public static final List<Row> ROWS = List.of(
+            new Row("`--timeout` (time to wait for an answer)", "3s", "100ms to 60s"),
+            new Row("`discover --wait`", "3s", "up to 60s"),
+            new Row("slots of one `chassis`", "17", "1 to 256"),
+            new Row("names of one `read` or `watch`", "200", ""),
+            new Row("`watch --poll`", "1s", "100ms or more"),
+            new Row("values of one `write`", "500", ""),
+            new Row("`io --rpi`", "100ms", "1ms to 10s"),
+            new Row("`io --duration`", "10s", "up to 1h"),
+            new Row("steps of one checkout plan", "500", ""),
+            new Row("`within` of a checkout step", "0s", "up to 60s"),
+            new Row("elements of one tag of `sim`", "10000", ""),
+            new Row("size of a site profile, a tag list or a snapshot", "4 MiB", ""),
+            new Row("size of a checkout plan or a `serve` configuration", "1 MiB", ""),
+            new Row("audit trail", "10 MiB, 5 old files", ""),
+            new Row("tags and assemblies of one `serve` configuration", "1000", ""),
+            new Row("`serve` source `every`", "10s", "1s or more"),
+            new Row("`serve` `exec`, `http` and `on-write` timeout", "5s", "up to 50s"),
+            new Row("programs of `serve` for writes at the same time", "4", ""),
+            new Row("output of a `serve` source", "64 KiB", ""),
+            new Row("addresses of one `--allow-write` or `--metrics-allow-from`", "32", ""),
+            new Row("`mcp`: names of one `read`, seconds and polls of one `watch`", "100, 300 and 1000", ""),
+            new Row("`mcp`: size of a result before it goes to a file", "256 KiB", ""));
 
     private Limits() {
     }

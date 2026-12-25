@@ -126,7 +126,8 @@ public final class McpTools {
                     + "revision, serial number and name.", List.of("identify")),
             device("list_tags", "List tags", "List the tags of a Logix controller and of its programs.",
                     List.of("tags", "list")),
-            new Tool("read", "Read tags", "Read Logix tags or PCCC addresses of one device.", List.of("read"), false,
+            new Tool("read", "Read tags", "Read Logix tags or PCCC addresses of one device. PCCC "
+                    + "needs a server with --originator or a site profile with 'originator'.", List.of("read"), false,
                     List.of(text("device", true, DEVICE), texts("names", true, "Tag names or PCCC addresses.", 100),
                             slot(), option("count", Kind.INTEGER, "--count", "The elements of each name. Default: 1.",
                                     1, 1000))),
@@ -154,7 +155,8 @@ public final class McpTools {
      * {@code mcp.writable} list of the site profile.
      */
     public static final List<Tool> WRITE_TOOLS = List.of(
-            new Tool("write", "Write a tag", "Write a tag or a PCCC address. Only the device and name pairs of the "
+            new Tool("write", "Write a tag", "Write a tag or a PCCC address. PCCC needs a server with "
+                    + "--originator or a site profile with 'originator'. Only the device and name pairs of the "
                     + "site profile's list can be written; any other write is refused, and nothing is sent. Each write "
                     + "goes to the audit trail.", List.of("write"), false, List.of(
                             text("device", true, "The device, written as in the mcp.writable list."),

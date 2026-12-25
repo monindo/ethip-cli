@@ -31,6 +31,7 @@ steps:
 ```
 
 2. Run `ethip --dry-run checkout plan.yaml` and show the writes.
-3. After the approval, run `ethip checkout plan.yaml --report report.md`.
+3. After the approval, run `ethip checkout plan.yaml --report report.md --junit report.xml`.
 4. A write step writes the earlier value back, unless it says `restore: false`. Check the report for failures.
-5. To go back one change, `ethip undo` writes the earlier value when the tag still holds the value sent.
+5. If the process stopped before it wrote a value back, run `ethip --dry-run undo`. It shows the writes that take the
+   last session back. After the approval of the human, run `ethip undo`.

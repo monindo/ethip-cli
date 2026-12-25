@@ -1,4 +1,4 @@
-# Explore devices in a web browser
+# Explore devices in a browser
 
 ```bash
 ethip ui --broadcast 192.0.2.255

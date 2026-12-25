@@ -1,4 +1,4 @@
-# Give the tools to an AI agent with MCP
+# Connect an AI agent with MCP
 
 `ethip mcp` is a Model Context Protocol server on standard input and output. Configure your agent to start it:
 

@@ -10,13 +10,13 @@ import com.monindo.protocol.ethip.cli.config.Durations;
 import com.monindo.protocol.ethip.cli.config.Limits;
 import com.monindo.protocol.ethip.cli.config.SecureFiles;
 import com.monindo.protocol.ethip.cli.config.Yaml;
+import com.monindo.protocol.ethip.cli.resolve.Networks;
 import com.monindo.protocol.ethip.cli.resolve.Values;
 import com.monindo.protocol.ethip.server.IpNetwork;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.UnknownHostException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -25,14 +25,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /** Reads a {@code serve} configuration. Each error says where it is. Relative paths are relative to the file. */
 public final class ServeConfigReader {
 
-    private static final Pattern IPV4 = Pattern.compile(
-            "((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])");
-    private static final Pattern IPV6 = Pattern.compile("[0-9a-fA-F:.]*:[0-9a-fA-F:.]*");
     private static final Duration MAX_SCRIPT = Duration.ofSeconds(50);
 
     private final Path base;
@@ -277,36 +273,11 @@ public final class ServeConfigReader {
 
     /** An address written as numbers: a name is never looked up. */
     private static InetAddress literal(String text, Yaml.YamlMap where) {
-        InetAddress a = literal(text);
-        if (a == null) {
-            throw where.error("'" + text + "' is not an IP address");
-        }
-        return a;
-    }
-
-    private static InetAddress literal(String text) {
-        if (!IPV4.matcher(text).matches() && !IPV6.matcher(text).matches()) {
-            return null;
-        }
-        try {
-            return InetAddress.getByName(text);
-        } catch (UnknownHostException e) {
-            return null;
-        }
+        return Networks.address(text).orElseThrow(() -> where.error("'" + text + "' is not an IP address"));
     }
 
     private static IpNetwork network(Yaml.YamlValue v) {
-        String text = v.text();
-        int slash = text.indexOf('/');
-        InetAddress a = literal(slash < 0 ? text : text.substring(0, slash));
-        if (a != null) {
-            int bits = a.getAddress().length * 8;
-            try {
-                return new IpNetwork(a, slash < 0 ? bits : Integer.parseInt(text.substring(slash + 1)));
-            } catch (IllegalArgumentException e) {
-                throw v.error("not a network: " + text);
-            }
-        }
-        throw v.error("'allow-from' holds addresses or networks, for example 192.0.2.0/24");
+        return Networks.network(v.text()).orElseThrow(
+                () -> v.error("'allow-from' holds addresses or networks, for example 192.0.2.0/24"));
     }
 }

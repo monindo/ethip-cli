@@ -99,15 +99,12 @@ final class Scripts {
             over.set(true);
             kill(p);
         });
-        Reader err = new Reader(p.getErrorStream(), ERROR_BYTES, () -> { });
+        Reader err = new Reader(p.getErrorStream(), ERROR_BYTES, null);
         Thread outThread = Thread.ofVirtual().name("ethip-serve-out").start(out);
         Thread errThread = Thread.ofVirtual().name("ethip-serve-err").start(err);
+        // On its own thread: a program that does not read blocks the write, and the timeout must still count.
+        Thread.ofVirtual().name("ethip-serve-in").start(() -> write(p, input));
         try {
-            try (OutputStream in = p.getOutputStream()) {
-                in.write(input);
-            } catch (IOException e) {
-                // The program does not read its input, or has already ended.
-            }
             boolean ended;
             try {
                 ended = p.waitFor(timeout.toNanos(), TimeUnit.NANOSECONDS);
@@ -130,10 +127,22 @@ final class Scripts {
         }
     }
 
-    /** Kills the program and every process that it started, the children first noted, then the program. */
+    private static void write(Process p, byte[] input) {
+        try (OutputStream in = p.getOutputStream()) {
+            in.write(input);
+        } catch (IOException e) {
+            // The program does not read its input, or has already ended.
+        }
+    }
+
+    /**
+     * Kills the program and every process that it started, the children first noted, then the program. It uses the
+     * handle: on Linux {@link Process#destroyForcibly()} also closes standard input, and that waits for a blocked
+     * write, which ends only when the children are dead too.
+     */
     static void kill(Process p) {
         List<ProcessHandle> children = p.descendants().toList();
-        p.destroyForcibly();
+        p.toHandle().destroyForcibly();
         children.forEach(ProcessHandle::destroyForcibly);
     }
 
@@ -157,7 +166,10 @@ final class Scripts {
         return Text.escape(line);
     }
 
-    /** Reads a stream up to a limit; one byte more calls {@code over} and stops. */
+    /**
+     * Keeps a stream up to a limit; one byte more calls {@code over} and stops. Without {@code over} it reads on and
+     * drops the rest, because a program whose pipe is full waits forever.
+     */
     private static final class Reader implements Runnable {
         private final InputStream in;
         private final int limit;
@@ -178,12 +190,11 @@ final class Scripts {
                 while ((n = in.read(chunk)) >= 0) {
                     synchronized (buffer) {
                         int room = limit - buffer.size();
-                        if (n > room) {
-                            buffer.write(chunk, 0, Math.max(room, 0));
+                        buffer.write(chunk, 0, Math.min(n, room));
+                        if (n > room && over != null) {
                             over.run();
                             return;
                         }
-                        buffer.write(chunk, 0, n);
                     }
                 }
             } catch (IOException e) {

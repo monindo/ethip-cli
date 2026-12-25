@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.monindo.protocol.ethip.CipType;
 import com.monindo.protocol.ethip.cli.CliException;
+import com.monindo.protocol.ethip.cli.ExitCode;
 import java.util.OptionalInt;
 import org.junit.jupiter.api.Test;
 
@@ -49,7 +50,9 @@ class ResolveTest {
         assertThat(Values.type("dint")).isEqualTo(CipType.DINT);
         assertThatThrownBy(() -> Values.parse("300", CipType.SINT)).isInstanceOf(CliException.class);
         assertThatThrownBy(() -> Values.parse("NaN", CipType.REAL)).isInstanceOf(CliException.class);
-        assertThatThrownBy(() -> Values.parse("1e300", CipType.REAL)).isInstanceOf(CliException.class);
+        assertThatThrownBy(() -> Values.parse("1e39", CipType.REAL)).hasMessage("'1e39' is not a REAL value")
+                .isInstanceOfSatisfying(CliException.class,
+                        e -> assertThat(e.exitCode()).isEqualTo(ExitCode.USAGE));
         assertThatThrownBy(() -> Values.parse("maybe", CipType.BOOL)).isInstanceOf(CliException.class);
         assertThatThrownBy(() -> Values.type("x")).isInstanceOf(CliException.class);
         assertThat(Values.hex("01 02:0a").hex()).isEqualTo("01020a");

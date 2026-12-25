@@ -35,4 +35,7 @@ The simulator has these limits:
 - Each value starts at 0.
 - A tag with an empty count has one element.
 - Structure tags and program tags are not simulated.
-- Every tag is writable. Never start the simulator on the network of a real site.
+- The simulator refuses every write. To accept writes, name each client with `--allow-write`. Give an address, or a
+  network such as `192.0.2.0/24`. A listed client can write every tag. The global option `--read-only` refuses every
+  write.
+- Never start the simulator on the network of a real site.

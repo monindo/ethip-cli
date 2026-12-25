@@ -1,0 +1,12 @@
+# The device of container/smoke.sh. No client may write: writes.allow-from is not set.
+device: { vendor-id: 65534, serial: 1, name: Container smoke test }
+network: { bind: 0.0.0.0 }
+state-dir: /var/lib/ethip
+tags:
+  - name: Level
+    type: DINT
+    source: { value: 41 }
+  - name: Setpoint
+    type: DINT
+    writable: true
+    source: { value: 7 }

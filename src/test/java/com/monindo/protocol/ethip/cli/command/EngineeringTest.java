@@ -55,11 +55,19 @@ class EngineeringTest {
         ok("--yes", "write", device, tag, "6");
         assertThat(ok("diff", "a.json", device, "--live")).contains("\"value\"", tag);
         assertThat(ok("audit", "log", "--limit", "1")).contains("\"sent\": 6");
+        List<String> sessions = sessions();
+        assertThat(sessions).hasSize(2);
+        assertThat(ok("audit", "log", "--session", sessions.get(0))).contains("\"sent\": 5").doesNotContain(
+                "\"sent\": 6");
         assertThat(ok("--dry-run", "undo")).contains("\"sent\": false");
+        CliRun early = site.run("--yes", "undo", "--session", sessions.get(0));
+        assertThat(early.code()).isEqualTo(6);
+        assertThat(early.out()).contains("holds another value now", "\"sent\": false");
         assertThat(ok("--yes", "undo")).contains("\"value\": 5");
-        ok("--yes", "undo");
+        assertThat(site.run("--yes", "undo").code()).isEqualTo(6);
+        ok("--yes", "undo", "--session", sessions.get(0));
         assertThat(ok("diff", "a.json", device, "--live")).contains("\"changes\": []");
-        assertThat(site.run("--yes", "undo").code()).isEqualTo(2);
+        assertThat(site.run("--yes", "undo", "--session", "none").code()).isEqualTo(2);
         assertThat(site.run("audit", "log", "--limit", "0").code()).isEqualTo(2);
 
         ok("--yes", "write", device, tag, "7");
@@ -77,6 +85,30 @@ class EngineeringTest {
         assertThat(sim.code()).as(sim.err()).isZero();
         Files.writeString(dir.resolve("bad.json"), "{}");
         assertThat(site.run("diff", "bad.json", "a.json").code()).isEqualTo(2);
+    }
+
+    /** The sessions of the audit trail, oldest first. */
+    private List<String> sessions() throws IOException {
+        return Files.readString(dir.resolve("state/audit.jsonl")).lines()
+                .map(l -> l.replaceFirst(".*\"session\" *: *\"([^\"]+)\".*", "$1")).distinct().toList();
+    }
+
+    @Test
+    void undoTakesASessionBackWithOneWriteForEachTarget() throws IOException {
+        String device = site.device();
+        Files.writeString(dir.resolve("plan.yaml"), """
+                steps:
+                  - { device: "%1$s", write: Counter, value: 4, restore: false }
+                  - { device: "%1$s", write: Counter, value: 5, restore: false }
+                  - { device: "%1$s", write: Run, value: 1 }
+                """.formatted(device));
+        ok("--yes", "checkout", "plan.yaml");
+        assertThat(site.integer("Counter")).isEqualTo(5);
+        long before = Files.readString(dir.resolve("state/audit.jsonl")).lines().count();
+        // Counter changed twice: one write. Run was restored: no write.
+        assertThat(ok("--yes", "undo")).contains("\"value\": 7").doesNotContain("\"name\": \"Run\"");
+        assertThat(site.integer("Counter")).isEqualTo(7);
+        assertThat(Files.readString(dir.resolve("state/audit.jsonl")).lines().count()).isEqualTo(before + 1);
     }
 
     @Test
@@ -97,10 +129,14 @@ class EngineeringTest {
                 """.formatted(device));
         assertThat(ok("--dry-run", "checkout", "plan.yaml")).contains("\"passed\": 0");
         assertThat(site.run("checkout", "plan.yaml").code()).isEqualTo(5);
-        CliRun r = site.run("--yes", "checkout", "plan.yaml", "--report", "report.md");
+        CliRun r = site.run("--yes", "checkout", "plan.yaml", "--report", "report.md",
+                "--junit", "report.xml");
         assertThat(r.code()).as(r.err()).isEqualTo(6);
         assertThat(r.out()).contains("\"passed\": 4", "\"failed\": 2");
         assertThat(dir.resolve("report.md")).content().contains("| command | pass |", "| fails | FAIL |");
+        assertThat(dir.resolve("report.xml")).content().contains("tests=\"6\" failures=\"1\" errors=\"1\"",
+                "name=\"fails\"", "<failure message=", "<error message=");
+        assertThat(JunitReport.text("<a & \"b\">\u0001")).isEqualTo("&lt;a &amp; &quot;b&quot;&gt;?");
         assertThat(site.integer("Counter")).isEqualTo(7);
         assertThat(ok("audit", "log")).contains("checkout").doesNotContain("\"result\": \"failed\"");
         for (String wrong : List.of("steps: []", "steps: [ { read: A, equals: 1 } ]",
