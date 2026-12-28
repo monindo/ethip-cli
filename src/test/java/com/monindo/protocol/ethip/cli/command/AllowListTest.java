@@ -88,6 +88,97 @@ class AllowListTest {
         assertThat(listed.code()).as(listed.err()).isZero();
     }
 
+    @Test
+    void anEntryThatHoldsASharedAddressIsRefused() throws IOException {
+        site.environment("ETHIP_SHARED_ADDRESSES", "198.51.100.0/24, 203.0.113.1,2001:db8::/64");
+        for (String entry : List.of("203.0.113.1", "203.0.113.0/24", "0.0.0.0/0", "198.51.100.7", "198.51.100.99/25",
+                "2001:db8::1", "::/0")) {
+            allowFrom("192.0.2.10");
+            CliRun metrics = serve("--metrics", "127.0.0.1:" + freePort(), "--metrics-allow-from", entry);
+            assertThat(metrics.code()).as(entry).isEqualTo(2);
+            assertThat(metrics.err()).as(entry).contains("--metrics-allow-from", entry, "ETHIP_SHARED_ADDRESSES");
+            CliRun sim = sim("--allow-write", entry);
+            assertThat(sim.code()).as(entry).isEqualTo(2);
+            assertThat(sim.err()).as(entry).contains("--allow-write", entry, "ETHIP_SHARED_ADDRESSES");
+            allowFrom(entry);
+            for (CliRun run : List.of(serve(), site.run("serve", "serve.yaml", "--check"))) {
+                assertThat(run.code()).as(entry).isEqualTo(2);
+                assertThat(run.err()).as(entry).contains("serve.yaml:3", "allow-from", entry,
+                        "ETHIP_SHARED_ADDRESSES");
+            }
+        }
+    }
+
+    @Test
+    void anEntryBesideTheSharedAddressesIsAccepted() throws IOException {
+        site.environment("ETHIP_SHARED_ADDRESSES", "198.51.100.0/24,203.0.113.1,2001:db8::/64");
+        for (String entry : List.of("192.0.2.10", "203.0.113.2", "198.51.101.0/24", "2001:db8:0:1::/64")) {
+            assertAccepted(entry);
+        }
+    }
+
+    @Test
+    void withoutSharedAddressesEveryEntryIsAccepted() throws IOException {
+        assertAccepted("0.0.0.0/0");
+        site.environment("ETHIP_SHARED_ADDRESSES", "");
+        assertAccepted("0.0.0.0/0");
+    }
+
+    @Test
+    void aWrongVariableIsAUsageError() throws IOException {
+        for (String wrong : List.of("gateway", "192.0.2.0/33", "192.0.2.1,,192.0.2.2", ",")) {
+            site.environment("ETHIP_SHARED_ADDRESSES", wrong);
+            allowFrom("192.0.2.10");
+            CliRun r = serve();
+            assertThat(r.code()).as(wrong).isEqualTo(2);
+            assertThat(r.err()).as(wrong).contains("ETHIP_SHARED_ADDRESSES");
+        }
+    }
+
+    @Test
+    void theCheckOfTheFileAlsoChecksTheMetricsOptions() throws IOException {
+        site.environment("ETHIP_SHARED_ADDRESSES", "203.0.113.1");
+        CliRun r = site.run("serve", "serve.yaml", "--check", "--metrics", "0.0.0.0:9464", "--metrics-allow-from",
+                "203.0.113.1");
+        assertThat(r.code()).isEqualTo(2);
+        assertThat(site.run("serve", "serve.yaml", "--check", "--metrics", "0.0.0.0:9464").code()).isEqualTo(2);
+    }
+
+    @Test
+    void aReloadWithASharedAddressKeepsTheOldConfiguration() throws Exception {
+        site.environment("ETHIP_SHARED_ADDRESSES", "203.0.113.1");
+        allowFrom("192.0.2.10");
+        CompletableFuture<CliRun> run = CompletableFuture.supplyAsync(() -> site.run("serve", "serve.yaml",
+                "--duration", "5s", "--watch-config"));
+        // The watcher polls each second.
+        Thread.sleep(2_000);
+        allowFrom("203.0.113.0/24");
+        CliRun end = run.get(30, TimeUnit.SECONDS);
+        assertThat(end.code()).as(end.err()).isZero();
+        assertThat(end.err()).contains("reload refused, the old configuration stays", "ETHIP_SHARED_ADDRESSES");
+        assertThat(end.out()).containsOnlyOnce("listening on");
+    }
+
+    private void assertAccepted(String entry) throws IOException {
+        CliRun metrics = serve("--metrics", "127.0.0.1:" + freePort(), "--metrics-allow-from", entry);
+        assertThat(metrics.code()).as(entry + metrics.err()).isZero();
+        assertThat(sim("--allow-write", entry).code()).as(entry).isZero();
+        allowFrom(entry);
+        assertThat(serve().code()).as(entry).isZero();
+        assertThat(site.run("serve", "serve.yaml", "--check").code()).as(entry).isZero();
+    }
+
+    /** Writes a configuration that allows one client or network. */
+    private void allowFrom(String entry) throws IOException {
+        Files.writeString(dir.resolve("serve.yaml"), """
+                device: { vendor-id: 65534, serial: 1, name: Test }
+                network: { bind: 127.0.0.1, port: 0 }
+                writes: { allow-from: ["%s"] }
+                tags:
+                  - { name: Counter, type: DINT, writable: true }
+                """.formatted(entry));
+    }
+
     private CliRun serve(String... options) {
         List<String> args = new ArrayList<>(List.of("serve", "serve.yaml", "--duration", "200ms"));
         args.addAll(List.of(options));

@@ -10,6 +10,50 @@ This file records what each release gives to users, in the words of its release 
 not listed here. For every command and option of the latest version, read the
 [command reference](docs/reference/commands.md). To install the command, read the [README](README.md).
 
+## 0.2.1 - 2026-12-28
+
+- New: the page of `ui` has a new design, in light and dark. Its views follow the work: find devices, work with one
+  device, watch values, run checkout plans, compare, simulate, and undo changes. Each view shows the same command for a
+  terminal.
+- New: the page of `ui` gives help in each view. The help says which actions change the device, and what to do when an
+  action fails.
+- New: the page of `ui` asks for the name of the device before an action that can stop a process or move equipment.
+  Examples are a reset, `io run` and `probe-write`.
+- New: the page of `ui` can change the site, the broadcast address, the originator, the timeout and the anomaly reports
+  for its run. It cannot remove `--read-only`.
+- New: `ui --open` opens the page in the default browser. `ui --serve-config FILE` lets the page run this `serve`
+  configuration, and no other one.
+- Security: the page of `ui` has a second key, which the browser never sends by itself. Before, another server on the
+  same computer could get the only key.
+- New: `probe-write` checks the writes of a device on a test bench. It changes only the data that you name, then puts the
+  earlier values back. Without a name, it writes nothing.
+- New: `probe-write --outputs` checks an exclusive-owner I/O connection, and `--reset` checks a restart. The command
+  cannot take these two back.
+- Changed behaviour: `probe` checks attributes, tags, structures, PCCC data, connections and I/O data. With
+  `--originator`, it opens connections for a short time. `--no-connections` leaves them out.
+- Security: `probe --io` with `listen-only` asks for confirmation, and `--read-only` refuses it. Some devices stop the data
+  of the owner when such a connection closes.
+- Changed behaviour: the report of `probe` now holds the address, the names and the values of the device. Do not attach
+  it to a public issue. Send it by e-mail.
+- Changed behaviour: `probe` always writes its report to a file. The new schemas are `ethip-probe/2` for the file and
+  `ethip-cli/probe/2` for the output.
+- Security: `serve` and `sim` refuse an allow-list entry that holds an address of `ETHIP_SHARED_ADDRESSES`. Set this
+  variable to the addresses that several clients share, such as a gateway.
+- Security: the container recipe sets `ETHIP_SHARED_ADDRESSES` to the networks of the container. If you allowed an
+  address of these networks, such as a gateway, `serve` stops with exit code 2 after you build the image again.
+- Changed behaviour: `serve --check` also checks the metrics options.
+- Changed behaviour: `checkout` shows the values before the plan in its question. Ctrl+C stops the plan after the
+  current step and puts back the value of that step.
+- Changed behaviour: `site show` also lists the tags that an AI agent may write.
+- Fix: a BOOL at bit 1 to 7 of its octet now reads correctly. Before, the read failed on a device that gives the bit
+  number in the type code.
+- Fix: Ctrl+C during `io listen` and `io run` closes the connection before the command ends.
+- Fix: a change command opens the audit trail before it sends. Before, the user root could send a change that the audit
+  trail did not record.
+- Security: the command closes a connection as soon as the other side announces a message above the limit.
+- The jar is about 0.5 MB larger. It now includes Vue and Vuetify, under the MIT licence (see `NOTICE`).
+- Documentation: a new guide, "Check a real device", and the installation on Windows with the jar.
+
 ## 0.2.0 - 2026-12-25
 
 - Security: `sim` refuses every write by default. To accept writes, name each client or network with `--allow-write`.

@@ -6,6 +6,7 @@ import com.monindo.protocol.ethip.TagValue;
 import com.monindo.protocol.ethip.cli.CliException;
 import com.monindo.protocol.ethip.cli.Context;
 import com.monindo.protocol.ethip.cli.ExitCode;
+import com.monindo.protocol.ethip.cli.Stop;
 import com.monindo.protocol.ethip.cli.config.Durations;
 import com.monindo.protocol.ethip.cli.config.Limits;
 import com.monindo.protocol.ethip.cli.config.SecureFiles;
@@ -22,7 +23,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.concurrent.TimeUnit;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -34,6 +34,7 @@ public final class CheckoutCommand extends BaseCommand {
 
     private static final int MAX_STEPS = 500;
     private static final Duration LONGEST_WAIT = Duration.ofSeconds(60);
+    private static final Duration LOOK = Duration.ofMillis(100);
 
     @Parameters(index = "0", paramLabel = "PLAN", description = "The plan file, YAML.")
     private Path file;
@@ -89,17 +90,25 @@ public final class CheckoutCommand extends BaseCommand {
             gate.checkAllowed();
         }
         boolean dry = writes && context.options().dryRun();
-        List<Change> changes = steps.stream().filter(s -> s.write().isPresent()).map(s -> new Change(
-                s.device().toString(), "write", s.write().get(), null, s.value().orElseThrow())).toList();
+        List<Change> changes = steps.stream().filter(s -> s.write().isPresent())
+                .flatMap(s -> changes(s, !dry).stream()).toList();
         List<Outcome> outcomes = new ArrayList<>();
         if (dry) {
             gate.apply(changes, c -> { });
         } else {
             // All the writes are confirmed once, before the first step.
-            boolean[] confirmed = {!writes};
-            for (Step s : steps) {
-                long begin = System.nanoTime();
-                outcomes.add(run(gate, s, changes, confirmed).after((System.nanoTime() - begin) / 1e9));
+            if (writes) {
+                gate.confirm(changes);
+            }
+            try (Stop stop = new Stop(context, LONGEST_WAIT, "stopping: writing the earlier value back")) {
+                stop.hold();
+                for (Step s : steps) {
+                    long begin = System.nanoTime();
+                    Outcome o = stop.requested() ? new Outcome(s.name(), false, true, "not run: stopped", 0)
+                            : run(gate, stop, s).after((System.nanoTime() - begin) / 1e9);
+                    outcomes.add(o);
+                    context.progress(o.step(), o.passed() ? "pass" : "FAIL", outcomes.size(), steps.size());
+                }
             }
         }
         long failed = outcomes.stream().filter(o -> !o.passed()).count();
@@ -118,10 +127,33 @@ public final class CheckoutCommand extends BaseCommand {
         return failed == 0 ? ExitCode.SUCCESS.code() : ExitCode.PARTIAL.code();
     }
 
-    private Outcome run(SafetyGate gate, Step s, List<Change> changes, boolean[] confirmed) {
+    /** The write of a step and the write that takes it back, with the value now when the device gives it. */
+    private List<Change> changes(Step s, boolean read) {
+        Object before = null;
+        Object value = s.value().orElseThrow();
+        if (read) {
+            try {
+                TagValue now = await(context.session().client().logix(s.device().target())
+                        .readTag(new TagName(s.write().orElseThrow()), 1));
+                var type = Values.typeOf(now);
+                if (type.isPresent()) {
+                    before = Values.json(now);
+                    value = Values.json(TagValue.of(Values.parse(s.value().get(), type.get())));
+                }
+            } catch (EthipException e) {
+                // The step reports it.
+                context.trace("no value before for " + s.name() + ": " + e.getMessage());
+            }
+        }
+        Change there = new Change(s.device().toString(), "write", s.write().orElseThrow(), before, value);
+        return before == null || !s.restore() ? List.of(there)
+                : List.of(there, new Change(there.device(), "write", there.target(), value, before));
+    }
+
+    private Outcome run(SafetyGate gate, Stop stop, Step s) {
         try {
             if (s.write().isEmpty()) {
-                return check(s, s.expect().orElseThrow());
+                return check(stop, s, s.expect().orElseThrow());
             }
             TagName tag = new TagName(s.write().get());
             var logix = context.session().client().logix(s.device().target());
@@ -129,15 +161,11 @@ public final class CheckoutCommand extends BaseCommand {
             var type = Values.typeOf(before).orElseThrow(
                     () -> new CliException(ExitCode.USAGE, s.name() + ": structures are not written"));
             TagValue value = TagValue.of(Values.parse(s.value().orElseThrow(), type));
-            if (!confirmed[0]) {
-                // The gate asks once for the whole plan; each write then has its own audit line.
-                gate.confirm(changes);
-                confirmed[0] = true;
-            }
+            // The person confirmed the whole plan; each write has its own audit line.
             gate.send(new Change(s.device().toString(), "write", tag.value(), Values.json(before),
                     Values.json(value)), c -> await(logix.writeTag(tag, value)));
             try {
-                return s.expect().isPresent() ? check(s, s.expect().get())
+                return s.expect().isPresent() ? check(stop, s, s.expect().get())
                         : new Outcome(s.name(), true, "written " + s.value().get());
             } finally {
                 if (s.restore()) {
@@ -150,7 +178,7 @@ public final class CheckoutCommand extends BaseCommand {
         }
     }
 
-    private Outcome check(Step s, Expect e) {
+    private Outcome check(Stop stop, Step s, Expect e) {
         var logix = context.session().client().logix(s.device().target());
         long end = System.nanoTime() + e.within().toNanos();
         while (true) {
@@ -162,11 +190,8 @@ public final class CheckoutCommand extends BaseCommand {
             if (System.nanoTime() >= end) {
                 return new Outcome(s.name(), false, e.tag() + " is " + shown);
             }
-            try {
-                TimeUnit.MILLISECONDS.sleep(100);
-            } catch (InterruptedException x) {
-                Thread.currentThread().interrupt();
-                return new Outcome(s.name(), false, true, "interrupted", 0);
+            if (stop.pause(LOOK)) {
+                return new Outcome(s.name(), false, true, "stopped; " + e.tag() + " is " + shown, 0);
             }
         }
     }

@@ -22,8 +22,9 @@ reference for exact names and defaults, and the explanation to understand the de
 | [Undo a change](how-to/undo-a-change.md) | Audit trail and undo |
 | [Receive and send I/O data](how-to/io-connections.md) | Class 1 connections |
 | [Connect an AI agent with MCP](how-to/connect-an-ai-agent-with-mcp.md) | The MCP server and its write list |
-| [Explore devices in a browser](how-to/explore-devices-in-a-browser.md) | The local web explorer |
-| [Report a protocol anomaly](how-to/report-a-protocol-anomaly.md) | Probe and anomaly reports |
+| [Explore devices in a browser](how-to/explore-devices-in-a-browser.md) | Find devices, follow and write values, compare, check and simulate, on a page of this computer |
+| [Check a real device](how-to/check-a-real-device.md) | `probe`, `probe-write` and their reports |
+| [Report a protocol anomaly](how-to/report-a-protocol-anomaly.md) | Anomaly reports |
 | [Use a site profile](how-to/use-a-site-profile.md) | Keep the settings of a site in one file |
 | [Install agent skills](how-to/install-agent-skills.md) | Install the agent skills |
 | [Run a checkout plan](how-to/run-a-checkout-plan.md) | Check tags against expected values, with a report |

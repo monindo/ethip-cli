@@ -117,6 +117,33 @@ public final class SafetyGate {
         record(change, "ok", plan, 0, false);
     }
 
+    /**
+     * Puts back a value that this command changed, as a plan that {@link #confirm} confirmed. A value that is not put
+     * back is worse than a missing audit line, so the request goes out also when the trail cannot be written.
+     *
+     * @return {@code false} when the audit trail does not have the line
+     */
+    public boolean restore(Change change, Sender sender) {
+        checkAllowed();
+        try {
+            sender.send(change);
+        } catch (EthipException e) {
+            written(change, failure(e));
+            throw e;
+        }
+        return written(change, "ok");
+    }
+
+    private boolean written(Change change, String result) {
+        try {
+            record(change, result, List.of(change), 0, false);
+            return true;
+        } catch (CliException e) {
+            context.diagnostic("warning: " + e.getMessage());
+            return false;
+        }
+    }
+
     /** Asks the user to confirm a plan, unless {@code --yes} is given. */
     public void confirm(List<Change> plan) {
         agentOnly(plan);
@@ -125,7 +152,7 @@ public final class SafetyGate {
         }
         String question = (plan.size() == 1 ? describe(plan.get(0))
                 : plan.size() + " changes, the first: " + describe(plan.get(0))) + ". Send?";
-        Optional<Boolean> answer = context.host().confirmer().ask(question);
+        Optional<Boolean> answer = context.host().confirmer().ask(List.copyOf(plan), question);
         if (answer.isEmpty()) {
             throw new CliException(ExitCode.REFUSED, "refused: no terminal can confirm the change. Give --yes to "
                     + "confirm it, or --dry-run to see it. Nothing was sent.");

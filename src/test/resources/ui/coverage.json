@@ -1,0 +1,835 @@
+{
+ "commands": {
+  "assembly get": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "INSTANCE": {
+     "control": "instance field"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "assembly set": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "INSTANCE": {
+     "control": "instance field"
+    },
+    "OCTETS": {
+     "control": "octet editor"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "attr get": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "PATH": {
+     "control": "object list; class, instance and attribute fields"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "attr list": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "PATH": {
+     "control": "object list; class, instance and attribute fields"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "attr set": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "PATH": {
+     "control": "object list; class, instance and attribute fields"
+    },
+    "VALUE": {
+     "control": "value field"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--hex": {
+     "control": "octet editor"
+    },
+    "--type": {
+     "control": "type list"
+    }
+   }
+  },
+  "audit health": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "audit log": {
+   "view": "Changes",
+   "arguments": {
+    "--session": {
+     "control": "session field"
+    },
+    "--limit": {
+     "control": "number of lines"
+    }
+   }
+  },
+  "chassis": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slots": {
+     "control": "slots field"
+    }
+   }
+  },
+  "checkout": {
+   "view": "Checkout",
+   "arguments": {
+    "PLAN": {
+     "control": "upload"
+    },
+    "--report": {
+     "control": "download"
+    },
+    "--junit": {
+     "control": "download"
+    }
+   }
+  },
+  "completion": {
+   "view": "Settings",
+   "arguments": {
+    "SHELL": {
+     "control": "shell list"
+    }
+   }
+  },
+  "describe": {
+   "view": "Settings",
+   "arguments": {
+    "--page": {
+     "control": "page switch"
+    }
+   }
+  },
+  "diff": {
+   "view": "Compare",
+   "arguments": {
+    "SNAPSHOT": {
+     "control": "upload or a snapshot of this session"
+    },
+    "OTHER": {
+     "control": "upload or device"
+    },
+    "--live": {
+     "control": "choice \"With the device now\""
+    },
+    "--slot": {
+     "control": "slot of the chosen device, given when it is opened"
+    }
+   }
+  },
+  "discover": {
+   "view": "Site",
+   "arguments": {
+    "--wait": {
+     "control": "wait field"
+    }
+   }
+  },
+  "doctor": {
+   "view": "Settings",
+   "arguments": {}
+  },
+  "identify": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "io listen": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--input": {
+     "control": "point and size fields"
+    },
+    "--rpi": {
+     "control": "interval field"
+    },
+    "--duration": {
+     "control": "duration field"
+    },
+    "--config": {
+     "control": "configuration field"
+    },
+    "--heartbeat": {
+     "control": "heartbeat field"
+    },
+    "--listen-only": {
+     "control": "connection type choice"
+    }
+   }
+  },
+  "io run": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--input": {
+     "control": "point and size fields"
+    },
+    "--rpi": {
+     "control": "interval field"
+    },
+    "--duration": {
+     "control": "duration field"
+    },
+    "--config": {
+     "control": "configuration field"
+    },
+    "--outputs": {
+     "control": "point and size fields"
+    },
+    "--data": {
+     "control": "octet and bit editor"
+    },
+    "--run": {
+     "control": "run mode switch"
+    }
+   }
+  },
+  "mcp": {
+   "view": "Settings",
+   "arguments": {
+    "--allow-write": {
+     "exception": "shown in the connection text; the agent starts mcp on standard input and output"
+    },
+    "--validate-each-write": {
+     "exception": "shown in the connection text; the agent starts mcp on standard input and output"
+    }
+   }
+  },
+  "network": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "objects": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "pccc read": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "NAME": {
+     "control": "address field"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--count": {
+     "control": "elements field"
+    }
+   }
+  },
+  "pccc write": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "NAME": {
+     "control": "address field"
+    },
+    "VALUE": {
+     "control": "value fields"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--type": {
+     "control": "type list"
+    }
+   }
+  },
+  "ping": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--count": {
+     "control": "number of reads"
+    }
+   }
+  },
+  "probe": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--tag": {
+     "control": "tag list"
+    },
+    "--pccc": {
+     "control": "address list"
+    },
+    "--io": {
+     "control": "connection rows"
+    },
+    "--rpi": {
+     "control": "interval field"
+    },
+    "--no-connections": {
+     "control": "switch"
+    },
+    "--file": {
+     "control": "download"
+    }
+   }
+  },
+  "probe-write": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--tag": {
+     "control": "tag list"
+    },
+    "--pccc": {
+     "control": "address list"
+    },
+    "--plc5": {
+     "control": "address list"
+    },
+    "--attribute": {
+     "control": "path list"
+    },
+    "--file": {
+     "control": "download"
+    },
+    "--outputs": {
+     "control": "point and size fields"
+    },
+    "--input": {
+     "control": "point and size fields"
+    },
+    "--config": {
+     "control": "configuration field"
+    },
+    "--data": {
+     "control": "octet editor"
+    },
+    "--reset": {
+     "control": "switch with warning"
+    }
+   }
+  },
+  "programs": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "read": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "NAME": {
+     "control": "tag list, name field"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--count": {
+     "control": "elements field"
+    }
+   }
+  },
+  "reset": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--type": {
+     "control": "reset type list"
+    }
+   }
+  },
+  "serve": {
+   "view": "Simulate",
+   "arguments": {
+    "FILE": {
+     "control": "list of the files given to ui --serve-config"
+    },
+    "--check": {
+     "control": "check button"
+    },
+    "--watch-config": {
+     "control": "switch"
+    },
+    "--metrics": {
+     "control": "address field"
+    },
+    "--metrics-allow-from": {
+     "control": "address list"
+    },
+    "--duration": {
+     "control": "duration field"
+    }
+   }
+  },
+  "service": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "SERVICE": {
+     "control": "service field"
+    },
+    "PATH": {
+     "control": "path field"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--data": {
+     "control": "octet editor"
+    }
+   }
+  },
+  "sim": {
+   "view": "Simulate",
+   "arguments": {
+    "--tags": {
+     "control": "upload"
+    },
+    "--from": {
+     "control": "upload or a snapshot of this session"
+    },
+    "--bind": {
+     "control": "address field"
+    },
+    "--allow-write": {
+     "control": "address list"
+    },
+    "--name": {
+     "control": "name field"
+    },
+    "--accept-extra-data": {
+     "control": "switch"
+    },
+    "--duration": {
+     "control": "duration field"
+    }
+   }
+  },
+  "site add": {
+   "view": "Settings",
+   "arguments": {
+    "NAME": {
+     "control": "name field"
+    },
+    "--device": {
+     "control": "alias rows"
+    }
+   }
+  },
+  "site list": {
+   "view": "Settings",
+   "arguments": {}
+  },
+  "site remove": {
+   "view": "Settings",
+   "arguments": {
+    "NAME": {
+     "control": "row action"
+    }
+   }
+  },
+  "site show": {
+   "view": "Settings",
+   "arguments": {
+    "NAME": {
+     "control": "row selection"
+    }
+   }
+  },
+  "site use": {
+   "view": "Settings",
+   "arguments": {
+    "NAME": {
+     "control": "row action"
+    }
+   }
+  },
+  "skills": {
+   "view": "Settings",
+   "arguments": {}
+  },
+  "skills install": {
+   "view": "Settings",
+   "arguments": {
+    "SKILL": {
+     "control": "row selection"
+    },
+    "--agent": {
+     "control": "agent list"
+    },
+    "--scope": {
+     "control": "scope list"
+    },
+    "--dir": {
+     "exception": "the browser never names a path of the computer"
+    },
+    "--force": {
+     "control": "switch with the list of the files"
+    }
+   }
+  },
+  "skills list": {
+   "view": "Settings",
+   "arguments": {}
+  },
+  "skills remove": {
+   "view": "Settings",
+   "arguments": {
+    "SKILL": {
+     "control": "row selection"
+    },
+    "--agent": {
+     "control": "agent list"
+    },
+    "--scope": {
+     "control": "scope list"
+    },
+    "--dir": {
+     "exception": "the browser never names a path of the computer"
+    },
+    "--force": {
+     "control": "switch with the list of the files"
+    }
+   }
+  },
+  "skills show": {
+   "view": "Settings",
+   "arguments": {
+    "SKILL": {
+     "control": "row selection"
+    },
+    "FILE": {
+     "control": "file list"
+    }
+   }
+  },
+  "skills update": {
+   "view": "Settings",
+   "arguments": {
+    "SKILL": {
+     "control": "row selection"
+    },
+    "--agent": {
+     "control": "agent list"
+    },
+    "--scope": {
+     "control": "scope list"
+    },
+    "--dir": {
+     "exception": "the browser never names a path of the computer"
+    },
+    "--force": {
+     "control": "switch with the list of the files"
+    }
+   }
+  },
+  "snapshot": {
+   "view": "Compare",
+   "arguments": {
+    "DEVICE": {
+     "control": "device list; also \"Take a snapshot\" of the open device"
+    },
+    "--slot": {
+     "control": "slot of the chosen device, given when it is opened"
+    },
+    "--file": {
+     "control": "download"
+    }
+   }
+  },
+  "survey": {
+   "view": "Site",
+   "arguments": {
+    "DEVICE": {
+     "control": "selected devices of the list"
+    },
+    "--snapshots": {
+     "control": "download, one archive"
+    }
+   }
+  },
+  "tags check": {
+   "view": "Compare",
+   "arguments": {
+    "FILE": {
+     "control": "upload"
+    }
+   }
+  },
+  "tags diff": {
+   "view": "Compare",
+   "arguments": {
+    "FILE": {
+     "control": "upload"
+    },
+    "OTHER": {
+     "control": "upload or device"
+    },
+    "--live": {
+     "control": "choice \"With the device now\""
+    },
+    "--slot": {
+     "control": "slot of the chosen device, given when it is opened"
+    }
+   }
+  },
+  "tags export": {
+   "view": "Compare",
+   "arguments": {
+    "DEVICE": {
+     "control": "device list"
+    },
+    "--slot": {
+     "control": "slot of the chosen device, given when it is opened"
+    },
+    "--file": {
+     "control": "download, CSV or JSON"
+    }
+   }
+  },
+  "tags list": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "template": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "ID": {
+     "control": "structure of the selected tag"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    }
+   }
+  },
+  "ui": {
+   "exception": "the page itself",
+   "arguments": {
+    "--listen": {
+     "exception": "set before the page exists"
+    },
+    "--duration": {
+     "exception": "set before the page exists"
+    },
+    "--open": {
+     "exception": "set before the page exists"
+    },
+    "--serve-config": {
+     "exception": "set before the page exists: the page runs only these files"
+    }
+   }
+  },
+  "undo": {
+   "view": "Changes",
+   "arguments": {
+    "--session": {
+     "control": "Undo button of a session"
+    }
+   }
+  },
+  "version": {
+   "view": "Settings",
+   "arguments": {}
+  },
+  "watch": {
+   "view": "Watch",
+   "arguments": {
+    "DEVICE": {
+     "control": "device list; also the Watch button of a tag"
+    },
+    "NAME": {
+     "control": "watch list"
+    },
+    "--slot": {
+     "control": "slot of the chosen device, given when it is opened"
+    },
+    "--poll": {
+     "control": "period field"
+    },
+    "--duration": {
+     "control": "duration field"
+    },
+    "--count": {
+     "control": "number of polls"
+    }
+   }
+  },
+  "write": {
+   "view": "Device",
+   "arguments": {
+    "DEVICE": {
+     "control": "the open device"
+    },
+    "NAME": {
+     "control": "tag list, name field"
+    },
+    "VALUE": {
+     "control": "value fields"
+    },
+    "--slot": {
+     "control": "slot of the open device, given when it is opened"
+    },
+    "--type": {
+     "control": "type list"
+    }
+   }
+  }
+ },
+ "global": {
+  "--output": {
+   "exception": "the views replace the formats; downloads give JSON and CSV"
+  },
+  "--site": {
+   "control": "Settings, This session"
+  },
+  "--broadcast": {
+   "control": "Settings, This session"
+  },
+  "--originator": {
+   "control": "Settings, This session"
+  },
+  "--timeout": {
+   "control": "Settings, This session"
+  },
+  "--yes": {
+   "exception": "the page always asks"
+  },
+  "--dry-run": {
+   "control": "the plan before each change; preview of skills"
+  },
+  "--read-only": {
+   "control": "lock in the application bar, set at the start only"
+  },
+  "--anomaly-reports": {
+   "control": "Settings, This session"
+  },
+  "--verbose": {
+   "control": "log switch of the Activity panel"
+  },
+  "--quiet": {
+   "exception": "notes are shown apart from the data"
+  },
+  "--help": {
+   "exception": "replaced by the command reference"
+  },
+  "--version": {
+   "exception": "same content as version, in Settings, About"
+  }
+ }
+}

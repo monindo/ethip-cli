@@ -133,15 +133,49 @@ container, which other computers cannot reach.
 
 ### Accept writes in a container
 
-**Warning:** Docker can replace the address of each client with the address of its own gateway, for example
-`172.17.0.1`. If you allow that address, every client that reaches the published port can write. The same is true for
-`--metrics-allow-from`: every client can then read the metrics.
+Behind a published port, `serve` does not always see the address of the client. It can see the address of a gateway,
+and every client then has the same address:
+
+| Docker | Address that `serve` sees |
+|---|---|
+| Docker Engine on Linux, client on another computer, IPv4 | The address of the client |
+| Docker Engine on Linux, client on the same computer | The address of the gateway or of the computer |
+| Docker without root | The address of the gateway, for every client |
+| Docker Desktop | The address of the gateway or `192.168.65.1`, for every client |
+| Swarm, port published on the routing mesh | An internal address, such as `10.0.0.2`, for every client |
+
+For this reason, the image refuses an entry of `writes.allow-from` that holds an address of its own networks. `serve`
+stops with exit code 2 and names the entry. The same is true for `--metrics-allow-from` and for `sim --allow-write`.
 
 1. Send a write from the client before you allow an address. `serve` refuses it.
 2. Read the address in the message `SECURITY_REFUSED` of `docker logs ethip-serve`.
 3. If it is the address of the client, add it to `writes.allow-from`.
-4. If it is the address of the gateway, do not add it. Run `serve` without a container, or let a firewall in
-   front of this computer select the clients.
+4. If it is another address, do not add it. Run `serve` without a container.
+
+To check the file, give `--check` the same network as the service:
+
+```bash
+docker run --rm -v /srv/ethip:/etc/ethip:ro ethip-serve serve /etc/ethip/serve.yaml --check
+```
+
+The image finds its networks when the container starts. After `docker network connect`, start the container again. It
+does not know a proxy or a load balancer in front of the container, nor a changed network of Docker Desktop. Never allow
+the address of one of these.
+
+### Allow a client on a network of the container
+
+`serve` also refuses a client that is on the same network as the container: another container, or any client when the
+container uses `--network host` or a `macvlan` network. If each client has its own address there, give the list of shared
+addresses yourself. `ethip` then uses your list only:
+
+```bash
+docker run -d --name ethip-serve --init --network plant \
+  -e ETHIP_SHARED_ADDRESSES=172.30.0.1 \
+  -v /srv/ethip:/etc/ethip:ro -v ethip-state:/var/lib/ethip \
+  ethip-serve
+```
+
+Replace `172.30.0.1` with the gateway of that network. An empty value turns the check off, with a warning at start.
 
 ### Reload and stop
 

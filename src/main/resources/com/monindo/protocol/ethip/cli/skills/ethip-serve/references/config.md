@@ -43,7 +43,7 @@ assemblies:
 |---|---|---|
 | `network.bind` | none, required | An IP address of this computer. A host name is not accepted |
 | `network.port` | 44818 | The port, TCP and UDP |
-| `writes.allow-from` | empty | Addresses or networks, such as `192.0.2.0/24`. Empty: every write is refused |
+| `writes.allow-from` | empty | Addresses or networks, such as `192.0.2.0/24`. Empty: every write is refused. An entry that holds an address of the variable `ETHIP_SHARED_ADDRESSES` is an error |
 | `state-dir` | none | A directory. Accepted writes are kept there and come back at the next start |
 
 ## `tags` and `assemblies`

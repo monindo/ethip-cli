@@ -11,6 +11,7 @@ import com.monindo.protocol.ethip.cli.output.Table;
 import com.monindo.protocol.ethip.cli.output.Text;
 import com.monindo.protocol.ethip.cli.resolve.Device;
 import com.monindo.protocol.ethip.cli.resolve.Networks;
+import com.monindo.protocol.ethip.cli.resolve.SharedAddresses;
 import com.monindo.protocol.ethip.cli.safety.AuditTrail;
 import com.monindo.protocol.ethip.cli.serve.ConfigWatch;
 import com.monindo.protocol.ethip.cli.serve.Serve;
@@ -61,11 +62,12 @@ public final class ServeCommand extends BaseCommand {
 
     private volatile Serve running;
     /** One for the run: a reload keeps it. */
-    private final StdinLines input = new StdinLines(System.in);
+    private final StdinLines input;
 
     /** Makes the command. */
     public ServeCommand(Context context) {
         super(context, "serve");
+        this.input = new StdinLines(context.host().stdin());
     }
 
     @Override
@@ -77,7 +79,17 @@ public final class ServeCommand extends BaseCommand {
     public Integer call() {
         format();
         Path path = context.host().directory().resolve(file);
-        ServeConfig config = ServeConfigReader.read(path);
+        SharedAddresses shared = SharedAddresses.of(context.host());
+        ServeConfig config = ServeConfigReader.read(path, shared);
+        InetSocketAddress metricsAt = metrics == null ? null : Device.address(metrics, 9464);
+        List<IpNetwork> readers = Networks.option("--metrics-allow-from", metricsAllowFrom, shared);
+        if (metricsAt == null && !readers.isEmpty()) {
+            throw new CliException(ExitCode.USAGE, "--metrics-allow-from goes with --metrics");
+        }
+        if (metricsAt != null && readers.isEmpty() && !metricsAt.getAddress().isLoopbackAddress()) {
+            throw new CliException(ExitCode.USAGE, "--metrics: an address that is not loopback needs "
+                    + "--metrics-allow-from, because the metrics have no authentication");
+        }
         boolean readOnly = context.session().readOnlyReason().isPresent();
         if (check) {
             try (Serve serve = serve(config, readOnly)) {
@@ -90,15 +102,6 @@ public final class ServeCommand extends BaseCommand {
         }
         Duration run = duration == null ? null : Durations.parse(duration).filter(d -> !d.isZero())
                 .orElseThrow(() -> new CliException(ExitCode.USAGE, "--duration is a duration, for example 10m"));
-        InetSocketAddress metricsAt = metrics == null ? null : Device.address(metrics, 9464);
-        List<IpNetwork> readers = Networks.option("--metrics-allow-from", metricsAllowFrom);
-        if (metricsAt == null && !readers.isEmpty()) {
-            throw new CliException(ExitCode.USAGE, "--metrics-allow-from goes with --metrics");
-        }
-        if (metricsAt != null && readers.isEmpty() && !metricsAt.getAddress().isLoopbackAddress()) {
-            throw new CliException(ExitCode.USAGE, "--metrics: an address that is not loopback needs "
-                    + "--metrics-allow-from, because the metrics have no authentication");
-        }
         AuditTrail audit = context.session().audit();
         audit.open();
         run(path, config, readOnly, run, metricsAt, readers);
@@ -122,20 +125,28 @@ public final class ServeCommand extends BaseCommand {
                             + e.getMessage());
                 }
             }
-            HangUp.handle(ask);
+            if (context.host().stop().isPresent()) {
+                // A job of the web page: the signals belong to the process.
+                context.host().stop().get().listen(ask);
+            } else {
+                HangUp.handle(ask);
+            }
             if (watch) {
                 watcher = ConfigWatch.start(path, ask);
             }
             long end = run == null ? Long.MAX_VALUE : System.nanoTime() + run.toNanos();
-            while (System.nanoTime() < end) {
+            while (System.nanoTime() < end && !context.stopRequested()) {
                 if (reload.tryAcquire(Math.max(1, end - System.nanoTime()), TimeUnit.NANOSECONDS)) {
                     reload.drainPermits();
-                    config = reloaded(path, config, readOnly);
+                    if (!context.stopRequested()) {
+                        config = reloaded(path, config, readOnly);
+                    }
                 }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
+            context.host().stop().ifPresent(s -> s.forget(ask));
             if (watcher != null) {
                 watcher.close();
             }
@@ -150,7 +161,7 @@ public final class ServeCommand extends BaseCommand {
     private ServeConfig reloaded(Path path, ServeConfig old, boolean readOnly) {
         ServeConfig next;
         try {
-            next = ServeConfigReader.read(path);
+            next = ServeConfigReader.read(path, SharedAddresses.of(context.host()));
         } catch (CliException e) {
             context.diagnostic("reload refused, the old configuration stays: " + e.getMessage());
             return old;

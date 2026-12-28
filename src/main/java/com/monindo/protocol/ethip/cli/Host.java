@@ -19,9 +19,13 @@ import java.util.Optional;
  * @param confirmer who answers a confirmation question
  * @param clock the clock
  * @param directory the current directory
+ * @param stdin the standard input
+ * @param via who asks for the run, as the audit trail names it: {@code cli}, {@code mcp} or {@code ui}
+ * @param stop what stops the run while the process goes on; empty when only the end of the process stops it
+ * @param progress gets the steps of a long run
  */
 public record Host(Map<String, String> environment, Path home, String os, Confirmer confirmer, Clock clock,
-        Path directory, InputStream stdin, String via) {
+        Path directory, InputStream stdin, String via, Optional<StopSignal> stop, Progress progress) {
 
     /** Checks and copies the values. */
     public Host {
@@ -32,6 +36,14 @@ public record Host(Map<String, String> environment, Path home, String os, Confir
         Objects.requireNonNull(clock, "clock");
         directory = directory.toAbsolutePath();
         Objects.requireNonNull(stdin, "stdin");
+        Objects.requireNonNull(stop, "stop");
+        Objects.requireNonNull(progress, "progress");
+    }
+
+    /** A host whose runs stop with the process. */
+    public Host(Map<String, String> environment, Path home, String os, Confirmer confirmer, Clock clock,
+            Path directory, InputStream stdin, String via) {
+        this(environment, home, os, confirmer, clock, directory, stdin, via, Optional.empty(), Progress.NONE);
     }
 
     /** A host of a person: standard input of the process. */
@@ -45,12 +57,16 @@ public record Host(Map<String, String> environment, Path home, String os, Confir
      * list, and {@code confirmation} answers in place of a terminal.
      */
     public Host forAgent(Confirmer confirmation) {
-        return new Host(environment, home, os, confirmation, clock, directory, stdin, "mcp");
+        return new Host(environment, home, os, confirmation, clock, directory, stdin, "mcp", stop, progress);
     }
 
-    /** The host of a change that a person asks for in the web explorer: the page confirms it. */
-    public Host forPage(Confirmer confirmation) {
-        return new Host(environment, home, os, confirmation, clock, directory, stdin, "ui");
+    /**
+     * The host of a job of the web page: the page confirms its changes, stops it and shows its
+     * steps, and it has no standard input.
+     */
+    public Host forPage(Confirmer confirmation, StopSignal signal, Progress steps) {
+        return new Host(environment, home, os, confirmation, clock, directory, InputStream.nullInputStream(), "ui",
+                Optional.of(signal), steps);
     }
 
     /** Whether an AI agent asks for the run. */
@@ -60,7 +76,12 @@ public record Host(Map<String, String> environment, Path home, String os, Confir
 
     /** This host with another standard input. */
     public Host withStdin(InputStream in) {
-        return new Host(environment, home, os, confirmer, clock, directory, in, via);
+        return new Host(environment, home, os, confirmer, clock, directory, in, via, stop, progress);
+    }
+
+    /** This host with another current directory. */
+    public Host withDirectory(Path current) {
+        return new Host(environment, home, os, confirmer, clock, current, stdin, via, stop, progress);
     }
 
     /** The real computer. */

@@ -9,6 +9,7 @@ import com.monindo.protocol.ethip.cli.CliException;
 import com.monindo.protocol.ethip.cli.CliRun;
 import com.monindo.protocol.ethip.cli.TestSite;
 import com.sun.net.httpserver.HttpServer;
+import com.monindo.protocol.ethip.cli.resolve.SharedAddresses;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -66,7 +67,7 @@ class ServeTest {
     private ServeConfig config(String body) throws IOException {
         Path file = dir.resolve("serve.yaml");
         Files.writeString(file, HEAD + body);
-        return ServeConfigReader.read(file);
+        return ServeConfigReader.read(file, SharedAddresses.NONE);
     }
 
     private Serve serve(ServeConfig config, boolean readOnly) {
@@ -355,7 +356,8 @@ class ServeTest {
         assertThatThrownBy(() -> serve(config("tags: [ { name: A, type: DINT, source: { value: x } } ]\n"), false))
                 .isInstanceOf(CliException.class);
         Files.writeString(dir.resolve("serve.yaml"), "network: { bind: 127.0.0.1 }\n");
-        assertThatThrownBy(() -> ServeConfigReader.read(dir.resolve("serve.yaml"))).hasMessageContaining("device");
+        assertThatThrownBy(() -> ServeConfigReader.read(dir.resolve("serve.yaml"),
+                SharedAddresses.NONE)).hasMessageContaining("device");
     }
 
     @Test

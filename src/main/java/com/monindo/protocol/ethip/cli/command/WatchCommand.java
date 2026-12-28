@@ -4,6 +4,7 @@ import com.monindo.protocol.ethip.EthipException;
 import com.monindo.protocol.ethip.cli.CliException;
 import com.monindo.protocol.ethip.cli.Context;
 import com.monindo.protocol.ethip.cli.ExitCode;
+import com.monindo.protocol.ethip.cli.Stop;
 import com.monindo.protocol.ethip.cli.config.Durations;
 import com.monindo.protocol.ethip.cli.config.Limits;
 import com.monindo.protocol.ethip.cli.json.Json;
@@ -18,8 +19,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -75,30 +74,36 @@ public final class WatchCommand extends DeviceCommand {
         Map<DataRef, String> last = new HashMap<>();
         int ok = 0;
         EthipException failure = null;
-        for (long n = 1;; n++) {
-            for (DataRef ref : refs) {
-                Object value = null;
-                String text = null;
-                String error = null;
-                try {
-                    Reads.Value v = Reads.read(context.session(), device, ref, 1);
-                    value = v.json();
-                    text = v.text();
-                    ok++;
-                } catch (EthipException e) {
-                    failure = e;
-                    error = e.getMessage();
+        try (Stop stop = new Stop(context, Duration.ZERO, "stopping")) {
+            for (long n = 1;; n++) {
+                for (DataRef ref : refs) {
+                    if (stop.requested()) {
+                        break;
+                    }
+                    Object value = null;
+                    String text = null;
+                    String error = null;
+                    try {
+                        Reads.Value v = Reads.read(context.session(), device, ref, 1);
+                        value = v.json();
+                        text = v.text();
+                        ok++;
+                    } catch (EthipException e) {
+                        failure = e;
+                        error = e.getMessage();
+                    }
+                    String state = text + "\u0000" + error;
+                    if (!Objects.equals(state, last.put(ref, state))) {
+                        write(format, ref, value, text, error);
+                    }
                 }
-                String state = text + "\u0000" + error;
-                if (!Objects.equals(state, last.put(ref, state))) {
-                    write(format, ref, value, text, error);
+                if (count != null && n >= count || System.nanoTime() + period.toNanos() > end) {
+                    break;
+                }
+                if (stop.pause(period)) {
+                    break;
                 }
             }
-            if (count != null && n >= count || System.nanoTime() + period.toNanos() > end) {
-                break;
-            }
-            CompletableFuture.runAsync(() -> { },
-                    CompletableFuture.delayedExecutor(period.toMillis(), TimeUnit.MILLISECONDS)).join();
         }
         if (ok == 0 && failure != null) {
             throw failure;

@@ -14,6 +14,22 @@ AI agents that help them. It is built on the [ethip-java-client](https://github.
 
 **Status: in development.** Version 0.x: the commands, their options and their outputs can change before 1.0.
 
+## Help us: check it with your devices
+
+We test `ethip` against third-party software in a lab. We now need results from real devices. If you have a device on a
+test bench, run:
+
+```bash
+ethip --read-only probe 192.0.2.10
+```
+
+The command changes no value and no configuration. With `--originator`, it also opens connections for a short time and
+closes them; `--no-connections` leaves them out. It writes a report on your computer and sends it to nobody. The report
+holds the address, the names and the values of the device.
+
+Send the report to **dev@monindo.com**, also when every check passes. If you can, compare ten values with a tool that you
+trust, and tell us the result. [Check a real device](docs/how-to/check-a-real-device.md) gives the details.
+
 ## What it does
 
 - **Find devices**: `discover`, `identify`, `chassis`, `network` and `ping`.
@@ -24,10 +40,11 @@ AI agents that help them. It is built on the [ethip-java-client](https://github.
 - **Exchange I/O data**: `io listen` and `io run` open a class 1 connection.
 - **Audit a site**: `survey` writes a report, `audit health` finds problems, `snapshot` and `diff` show what changed.
 - **Check a commissioning plan**: `checkout` writes Markdown and JUnit reports.
-- **Report protocol problems**: `probe` runs read-only checks on a device and writes a report for an issue.
+- **Check a real device**: `probe` runs read-only checks and writes a report. `probe-write` checks the writes on a test
+  bench and puts the earlier values back.
 - **Simulate a controller**: `sim` starts one from a tag list or a snapshot. It refuses writes unless you allow them.
 - **Publish values as tags**: `serve` takes values from scripts, files, HTTP services and standard input.
-- **Explore in a web browser**: `ui` shows the devices and their tags on a page of this computer.
+- **Explore in a web browser**: `ui` gives the commands on a page of this computer, from discovery to checks.
 - **Work with AI agents**: `mcp` gives an agent read-only tools, and a write tool only for the tags that the site profile
   lists. `skills install` gives an agent the instructions to use the command. `describe` gives every command in JSON.
 
@@ -57,6 +74,46 @@ The upgrade does not change your site profiles. If you gave the agent skills to 
 after the upgrade, in each project that has them. If `ethip` was a shell alias for the jar, remove the alias:
 otherwise your shell still runs the jar.
 
+### Windows
+
+There is no Windows package yet. Use the jar, with a Java runtime from `winget`. You need Windows 10 or 11.
+
+1. In PowerShell, install Java 21:
+
+```powershell
+winget install --id EclipseAdoptium.Temurin.21.JRE --exact
+```
+
+2. Close PowerShell and open it again, so that it finds Java.
+3. Download the latest version, and make the command `ethip`:
+
+```powershell
+$dir = "$env:LOCALAPPDATA\Programs\ethip"
+$url = "https://maven.monindo.com/com/monindo/protocol/ethip-cli"
+$version = ([xml](curl.exe -fsSL "$url/maven-metadata.xml")).metadata.versioning.release
+New-Item -ItemType Directory -Force $dir | Out-Null
+curl.exe -fsSLo "$dir\ethip.jar" "$url/$version/ethip-cli-$version-all.jar"
+Set-Content "$dir\ethip.cmd" '@java -jar "%~dp0ethip.jar" %*'
+```
+
+4. Add the folder to your `PATH`, one time only:
+
+```powershell
+$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+[Environment]::SetEnvironmentVariable('Path', "$path;$dir", 'User')
+```
+
+5. Open a new terminal. The command works in PowerShell and in the Command Prompt:
+
+```powershell
+ethip version
+```
+
+To upgrade, do step 3 again. Your site profiles do not change.
+
+When Windows Firewall asks about Java, allow it on the private network. Otherwise, `ethip discover` can miss the answers of the
+devices.
+
 ### Other systems, or the jar
 
 You need Java 21 or later. Download the self-contained jar from the Maven repository of Monindo,
@@ -78,7 +135,7 @@ To build it from the sources, see [CONTRIBUTING.md](CONTRIBUTING.md). Then run
 
 ## Quick start
 
-In these examples, `ethip` is the Homebrew command or `java -jar ethip.jar`; for the jar, make it a shell alias.
+In these examples, `ethip` is the command that you installed, or `java -jar ethip.jar`; for the jar, make it a shell alias.
 `ethip` never guesses a network: give the broadcast address of your subnet.
 
 ```bash
@@ -100,6 +157,7 @@ is JSON. The exit codes are stable: see the [command reference](docs/reference/c
 | Work on a real site | [Use a site profile](docs/how-to/use-a-site-profile.md) |
 | Give the tools to an AI agent, read-only or with a list of tags to write | [Connect an AI agent with MCP](docs/how-to/connect-an-ai-agent-with-mcp.md) |
 | Explore the devices in a web browser | [Explore devices in a browser](docs/how-to/explore-devices-in-a-browser.md) |
+| Check a real device and send us the report | [Check a real device](docs/how-to/check-a-real-device.md) |
 | Understand the safety rules | [Safety rules](docs/explanation/safety.md) |
 | See every command and option | [Command reference](docs/reference/commands.md) |
 | See every page | [Documentation](docs/README.md) |

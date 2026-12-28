@@ -13,6 +13,7 @@ import com.monindo.protocol.ethip.cli.config.Durations;
 import com.monindo.protocol.ethip.cli.output.Text;
 import com.monindo.protocol.ethip.cli.resolve.Device;
 import com.monindo.protocol.ethip.cli.resolve.Networks;
+import com.monindo.protocol.ethip.cli.resolve.SharedAddresses;
 import com.monindo.protocol.ethip.cli.resolve.TagList;
 import com.monindo.protocol.ethip.cli.resolve.Values;
 import com.monindo.protocol.ethip.server.EthipServer;
@@ -96,7 +97,8 @@ public final class SimCommand extends BaseCommand {
             list.problems().forEach(context::diagnostic);
             throw new CliException(ExitCode.USAGE, file + " has problems: run 'ethip tags check'");
         }
-        List<IpNetwork> allowed = Networks.option("--allow-write", allowWrite);
+        List<IpNetwork> allowed = Networks.option("--allow-write", allowWrite,
+                SharedAddresses.of(context.host()));
         List<IpNetwork> writers = context.session().readOnlyReason().isPresent() ? List.of() : allowed;
         InetSocketAddress address = Device.address(bind, 44818);
         TagStore store = new TagStore();
@@ -124,7 +126,10 @@ public final class SimCommand extends BaseCommand {
             if (run != null) {
                 stop.completeOnTimeout(null, run.toMillis(), TimeUnit.MILLISECONDS);
             }
+            Runnable end = () -> stop.complete(null);
+            context.host().stop().ifPresent(s -> s.listen(end));
             stop.join();
+            context.host().stop().ifPresent(s -> s.forget(end));
         } catch (java.io.UncheckedIOException e) {
             IOException cause = e.getCause();
             throw new CliException(ExitCode.USAGE, "cannot listen on " + Text.oneLine(bind) + ": "

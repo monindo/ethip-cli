@@ -17,6 +17,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,11 +33,14 @@ public final class TestSite implements AutoCloseable {
     public Optional<Boolean> answer = Optional.empty();
     public final Path directory;
     private final EthipServer server;
+    private final Map<String, String> environment = new HashMap<>();
     private Path current;
 
     public TestSite(Path directory) {
         this.directory = directory;
         this.current = directory;
+        environment.put("ETHIP_CONFIG_DIR", directory.resolve("config").toString());
+        environment.put("ETHIP_STATE_DIR", directory.resolve("state").toString());
         tags.define("Counter", CipType.DINT);
         tags.define("Speed", CipType.REAL);
         tags.define("Run", CipType.BOOL);
@@ -63,6 +67,12 @@ public final class TestSite implements AutoCloseable {
         return this;
     }
 
+    /** Sets an environment variable of the next runs. */
+    public TestSite environment(String name, String value) {
+        environment.put(name, value);
+        return this;
+    }
+
     /** The home directory of this computer. */
     public Path home() {
         return directory;
@@ -83,8 +93,7 @@ public final class TestSite implements AutoCloseable {
             questions.add(question);
             return answer;
         };
-        Host host = new Host(Map.of("ETHIP_CONFIG_DIR", directory.resolve("config").toString(),
-                "ETHIP_STATE_DIR", directory.resolve("state").toString()), directory, "Linux", confirmer,
+        Host host = new Host(environment, directory, "Linux", confirmer,
                 Clock.systemUTC(), current);
         StringWriter out = new StringWriter();
         StringWriter err = new StringWriter();
@@ -94,8 +103,7 @@ public final class TestSite implements AutoCloseable {
 
     /** A host of this computer whose standard input is {@code in}, for a command that reads it. */
     public Host host(InputStream in) {
-        return new Host(Map.of("ETHIP_CONFIG_DIR", directory.resolve("config").toString(),
-                "ETHIP_STATE_DIR", directory.resolve("state").toString()), directory, "Linux",
+        return new Host(environment, directory, "Linux",
                 question -> Optional.empty(), Clock.systemUTC(), current, in, "cli");
     }
 

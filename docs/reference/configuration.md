@@ -25,6 +25,7 @@ or the key `read-only` of the site profile.
 | `ETHIP_READ_ONLY` | `1`: refuse every change, with exit code 5 |
 | `ETHIP_CONFIG_DIR` | The configuration directory, in place of the default |
 | `ETHIP_STATE_DIR` | The state directory, in place of the default. The cache is then its subdirectory `cache` |
+| `ETHIP_SHARED_ADDRESSES` | Addresses and networks, with commas between them, that more than one client can have, such as the address of a gateway or a proxy. An entry of `writes.allow-from`, `--metrics-allow-from` or `--allow-write` that holds one of them is an error. Not set or empty: no check. The container image [sets it](../how-to/run-serve-as-a-service.md#accept-writes-in-a-container) |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | Linux only: the base directories. `ethip` ignores a relative path |
 
 ## Directories

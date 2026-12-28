@@ -1,7 +1,8 @@
 # Read your first value
 
 In this tutorial you start a simulated controller on your computer. Then you find it, read a tag and change it.
-No real device is needed. You need the `ethip` command and two terminals.
+No real device is needed. You need the `ethip` command and two terminals. The [README](../../README.md#get-it) shows how to
+get the command on macOS, Windows and Linux.
 
 ## 1. Make a tag list
 

@@ -18,7 +18,7 @@ Obey these rules in every task.
 
 1. Never send a change to a device without the explicit approval of the human for that change. These commands
    send changes: `write`, `attr set`, `assembly set`, `reset`, and `service` with a code that is not a known
-   read. An approval of one change does not approve the next one.
+   read. An approval of one change does not approve the next one. Never run `probe-write`: only a human can run it.
 2. Before you ask for approval, run the command with `--dry-run` and show its output. It gives the device, the
    target, the value before the change and the value to send.
 3. For a survey or a diagnosis, add `--read-only`. Then the command refuses every change, with exit code 5.

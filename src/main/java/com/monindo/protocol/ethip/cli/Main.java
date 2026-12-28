@@ -5,6 +5,7 @@ import com.monindo.protocol.ethip.cli.command.McpCommand;
 import com.monindo.protocol.ethip.cli.command.CheckoutCommand;
 import com.monindo.protocol.ethip.cli.command.IoCommand;
 import com.monindo.protocol.ethip.cli.command.ProbeCommand;
+import com.monindo.protocol.ethip.cli.command.ProbeWriteCommand;
 import com.monindo.protocol.ethip.cli.command.AuditCommand;
 import com.monindo.protocol.ethip.cli.command.DiffCommand;
 import com.monindo.protocol.ethip.cli.command.SnapshotCommand;
@@ -113,6 +114,7 @@ public final class Main {
         cl.addSubcommand(new UndoCommand(context));
         cl.addSubcommand(new CheckoutCommand(context));
         cl.addSubcommand(new ProbeCommand(context));
+        cl.addSubcommand(new ProbeWriteCommand(context));
         cl.addSubcommand(new McpCommand(context));
         cl.addSubcommand(new UiCommand(context));
         group(cl, new IoCommand(), new IoCommand.Listen(context), new IoCommand.Run(context));

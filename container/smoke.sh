@@ -46,10 +46,19 @@ client() {
     hardened --rm --name "$name-client" --network "$name" -e ETHIP_STATE_DIR=/tmp/state "$image" "$@"
 }
 
-# Puts a file of smoke/ in the configuration volume. Only this container is root.
+# Puts standard input in the configuration volume, as the file of serve. Only this container is root.
 configure() {
     docker run --rm -i --name "$name-tool" --network none --user 0:0 --entrypoint sh -v "$name-config:/etc/ethip" \
-        "$image" -c 'cat > /etc/ethip/serve.yaml && chmod 0644 /etc/ethip/serve.yaml' < "$files/$1"
+        "$image" -c 'cat > /etc/ethip/serve.yaml && chmod 0644 /etc/ethip/serve.yaml'
+}
+
+# serve --check in the private network, with the options of docker run in $1 and one allowed writer in $2.
+check_writer() {
+    { cat "$files/serve.yaml"; echo "writes: { allow-from: ['$2'] }"; } | configure \
+        || fail "the configuration cannot be written"
+    # $1 is not quoted: it is empty or a list of options.
+    hardened --rm --name "$name-tool" --network "$name" $1 -v "$name-config:/etc/ethip:ro" "$image" \
+        serve /etc/ethip/serve.yaml --check 2>&1
 }
 
 label() {
@@ -104,9 +113,25 @@ echo "3. serve --check"
 docker network create --internal "$name" >/dev/null
 docker volume create "$name-config" >/dev/null
 docker volume create "$name-state" >/dev/null
-configure serve.yaml || fail "the configuration cannot be written"
+configure < "$files/serve.yaml" || fail "the configuration cannot be written"
 hardened --rm --name "$name-tool" --network none -v "$name-config:/etc/ethip:ro" "$image" \
     serve /etc/ethip/serve.yaml --check >/dev/null || fail "serve --check refuses smoke/serve.yaml"
+
+# The gateway can take the place of the client address: it is not a client that an allow-list can name.
+gateway=$(docker network inspect --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' "$name")
+gateway=${gateway%% *}
+gateway=${gateway%/*}
+[ -n "$gateway" ] || fail "the private network has no gateway address"
+for entry in "$gateway" 0.0.0.0/0; do
+    code=0
+    got=$(check_writer "" "$entry") || code=$?
+    [ "$code" -eq 2 ] || fail "serve --check with the writer $entry exits with $code, not 2: $got"
+    printf '%s\n' "$got" | grep -Fq ETHIP_SHARED_ADDRESSES || fail "the refusal does not name the variable: $got"
+done
+got=$(check_writer "" 192.0.2.10) || fail "serve --check refuses a client outside the container networks: $got"
+got=$(check_writer "-e ETHIP_SHARED_ADDRESSES=" "$gateway") || fail "an empty variable does not accept it: $got"
+printf '%s\n' "$got" | grep -Fq "warning: ETHIP_SHARED_ADDRESSES" || fail "no warning for the empty variable: $got"
+configure < "$files/serve.yaml" || fail "the configuration cannot be written"
 
 echo "4. serve, and a read from a second container"
 hardened -d --name "$name-serve" --network "$name" -v "$name-config:/etc/ethip:ro" -v "$name-state:/var/lib/ethip" \
@@ -122,7 +147,7 @@ got=$(client write "$name-serve" Setpoint 8 --yes 2>&1) || code=$?
 wait_value Setpoint 7
 
 echo "6. SIGHUP and SIGTERM"
-configure reload.yaml || fail "the configuration cannot be written"
+configure < "$files/reload.yaml" || fail "the configuration cannot be written"
 docker kill -s HUP "$name-serve" >/dev/null || fail "SIGHUP cannot be sent"
 wait_value Level 42
 docker stop -t 60 "$name-serve" >/dev/null

@@ -41,7 +41,7 @@ public final class ChassisCommand extends BaseCommand {
         }
         Table table = new Table("SLOT", "PRODUCT", "VENDOR", "TYPE", "REVISION", "SERIAL");
         List<Object> found = new ArrayList<>();
-        for (int slot = 0; slot < slots; slot++) {
+        for (int slot = 0; slot < slots && !context.stopRequested(); slot++) {
             Device device = context.session().device(spec, OptionalInt.of(slot));
             try {
                 DeviceIdentity i = Identities.read(context.session().client(), device);
@@ -54,6 +54,7 @@ public final class ChassisCommand extends BaseCommand {
                 // An empty slot answers with an error: it is not a failure of the command.
                 context.trace("slot " + slot + ": " + e.getMessage());
             }
+            context.progress("slot " + slot, null, slot + 1, slots);
         }
         emitTable(map("modules", found), table);
         if (found.isEmpty()) {

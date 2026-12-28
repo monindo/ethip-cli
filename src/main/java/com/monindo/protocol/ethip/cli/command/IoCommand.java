@@ -4,6 +4,7 @@ import com.monindo.protocol.ethip.CipData;
 import com.monindo.protocol.ethip.cli.CliException;
 import com.monindo.protocol.ethip.cli.Context;
 import com.monindo.protocol.ethip.cli.ExitCode;
+import com.monindo.protocol.ethip.cli.Stop;
 import com.monindo.protocol.ethip.cli.config.Durations;
 import com.monindo.protocol.ethip.cli.json.Json;
 import com.monindo.protocol.ethip.cli.output.OutputFormat;
@@ -18,7 +19,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -51,6 +51,9 @@ public final class IoCommand implements Callable<Integer> {
 
         /** Longest run of one command. */
         private static final Duration LONGEST = Duration.ofHours(1);
+        /** How often the command looks at the end of its duration and of the connection. */
+        private static final Duration LOOK = Duration.ofMillis(100);
+        private static final Duration STOP_LIMIT = Duration.ofSeconds(10);
 
         @Option(names = "--input", paramLabel = "POINT:SIZE", required = true, description = "The connection point "
                 + "and the octets of the data that the device sends, for example 100:32.")
@@ -100,7 +103,7 @@ public final class IoCommand implements Callable<Integer> {
             throw new CliException(ExitCode.USAGE, option + " is POINT:SIZE, for example 100:32");
         }
 
-        private static Duration duration(String text, String option, Duration max) {
+        static Duration duration(String text, String option, Duration max) {
             return Durations.parse(text).filter(d -> !d.isZero() && d.compareTo(max) <= 0).orElseThrow(
                     () -> new CliException(ExitCode.USAGE, option + " is a duration up to " + Durations.format(max)));
         }
@@ -150,14 +153,21 @@ public final class IoCommand implements Callable<Integer> {
                 }
             };
             boolean sent = gate.apply(List.of(change(device)), c -> {
-                try (IoConnection io = await(client().openIo(device.target(), options, listener))) {
-                    opened(io);
-                    if (!ended.await(run.toNanos(), TimeUnit.NANOSECONDS)) {
-                        context.trace("the duration is over");
+                // Ctrl+C closes the connection first: the device does not wait for its timeout.
+                try (Stop stop = new Stop(context, STOP_LIMIT, "stopping: closing the connection")) {
+                    stop.hold();
+                    if (stop.requested()) {
+                        return;
                     }
-                    closing.set(true);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+                    try (IoConnection io = await(client().openIo(device.target(), options, listener))) {
+                        opened(io);
+                        long end = System.nanoTime() + run.toNanos();
+                        boolean open = true;
+                        while (open && System.nanoTime() < end) {
+                            open = !stop.pause(LOOK) && ended.getCount() > 0;
+                        }
+                        closing.set(true);
+                    }
                 }
             });
             if (reason.get() != null) {

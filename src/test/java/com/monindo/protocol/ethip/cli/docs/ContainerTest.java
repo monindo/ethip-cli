@@ -2,6 +2,7 @@ package com.monindo.protocol.ethip.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.monindo.protocol.ethip.cli.resolve.SharedAddresses;
 import com.monindo.protocol.ethip.cli.serve.ServeConfig;
 import com.monindo.protocol.ethip.cli.serve.ServeConfigReader;
 import com.monindo.protocol.ethip.kb.Kb;
@@ -40,7 +41,9 @@ class ContainerTest {
     void theBaseImageIsPinnedAndTheBuildDownloadsNothingElse() throws IOException {
         assertThat(all("FROM")).singleElement().asString()
                 .matches("eclipse-temurin:21-jre-jammy@sha256:[0-9a-f]{64}");
-        assertThat(all("COPY")).containsExactly("--chmod=0644 ethip.jar /opt/ethip/ethip.jar");
+        // The first one is the launcher, written in the Dockerfile itself.
+        assertThat(all("COPY")).containsExactly("--chmod=0755 <<'EOF' /usr/local/bin/ethip",
+                "--chmod=0644 ethip.jar /opt/ethip/ethip.jar");
         assertThat(all("ADD")).isEmpty();
         // A "# syntax=" line downloads a builder.
         assertThat(text("container/Dockerfile")).doesNotContain("apt-get", "curl", "wget", "syntax=");
@@ -55,7 +58,8 @@ class ContainerTest {
         assertThat(all("ENV")).containsExactly("ETHIP_CONFIG_DIR=/etc/ethip ETHIP_STATE_DIR=/var/lib/ethip");
         assertThat(all("ARG")).containsExactly("VERSION=dev", "REVISION=unknown", "CREATED=1970-01-01T00:00:00Z");
         assertThat(all("HEALTHCHECK")).isEmpty();
-        assertThat(all("RUN")).singleElement().asString().contains("exec java -jar /opt/ethip/ethip.jar \"$@\"");
+        assertThat(all("RUN")).singleElement().asString().contains("useradd --system --uid 10001");
+        assertThat(instructions()).contains("exec java -jar /opt/ethip/ethip.jar \"$@\"");
     }
 
     @Test
@@ -75,7 +79,8 @@ class ContainerTest {
     @Test
     void theFilesOfTheSmokeTestAcceptNoWriter() throws IOException {
         for (String file : List.of("serve.yaml", "reload.yaml")) {
-            ServeConfig c = ServeConfigReader.read(Kb.basedir().resolve("container/smoke").resolve(file));
+            ServeConfig c = ServeConfigReader.read(Kb.basedir().resolve("container/smoke").resolve(file),
+                    SharedAddresses.NONE);
             assertThat(c.allowFrom()).as(file).isEmpty();
             assertThat(c.items()).as(file).anyMatch(ServeConfig.Item::writable);
         }
@@ -87,7 +92,7 @@ class ContainerTest {
         int start = guide.indexOf("```yaml\n", guide.indexOf("## Run it in a container")) + "```yaml\n".length();
         Path file = dir.resolve("serve.yaml");
         Files.writeString(file, guide.substring(start, guide.indexOf("```", start)), StandardCharsets.UTF_8);
-        ServeConfig c = ServeConfigReader.read(file);
+        ServeConfig c = ServeConfigReader.read(file, SharedAddresses.NONE);
         assertThat(c.bind().getAddress().isAnyLocalAddress()).isTrue();
         assertThat(c.stateDir().map(Path::toString)).contains("/var/lib/ethip");
         assertThat(c.allowFrom()).isEmpty();

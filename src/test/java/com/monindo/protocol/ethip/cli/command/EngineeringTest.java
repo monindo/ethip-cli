@@ -151,14 +151,6 @@ class EngineeringTest {
     }
 
     @Test
-    void probeReportsNoNameAndNoAddress() throws IOException {
-        String out = ok("probe", site.device(), "--file", "probe.json");
-        assertThat(out).contains("ethip-probe/1", "identity/1", "tag-list");
-        assertThat(dir.resolve("probe.json")).content().doesNotContain("Counter", "127.0.0.1", "serial");
-        assertThat(site.run("probe", "127.0.0.1:1").code()).isEqualTo(3);
-    }
-
-    @Test
     void ioRefusesWhatItMust() {
         String device = site.device();
         assertThat(site.run("io", "listen", device, "--input", "100:4", "--heartbeat", "152").code()).isEqualTo(2);

@@ -536,13 +536,13 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/ping/1`.
 
 ## `ethip probe`
 
-Run read-only checks on one device and make a report to attach to an issue. It sends no change and opens no connection. The report holds no tag name, value, address or serial number.
+Check one device and write a report. It changes no value and no configuration. It opens connections for a short time and closes them. Use it on a test bench, not on an installation in production. The report holds the address, the names and the values of the device. The command sends it to nobody.
 
 ```text
-ethip probe [--help] [--slot=N] [--file=FILE] [GLOBAL OPTIONS] DEVICE
+ethip probe [--help] [--slot=N] [--tag=NAME] [--pccc=ADDRESS] [--io=TYPE:HEARTBEAT:INPUT:SIZE[:CONFIG]] [--rpi=DURATION] [--no-connections] [--file=FILE] [GLOBAL OPTIONS] DEVICE
 ```
 
-Output formats: `table`, `json`. JSON schema: `ethip-cli/probe/1`.
+Output formats: `table`, `json`. JSON schema: `ethip-cli/probe/2`.
 
 | Parameter | Description |
 |---|---|
@@ -552,7 +552,41 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/probe/1`.
 |---|---|---|
 | `-h`, `--help` |  | Show the help of this command. |
 | `--slot` | `N` | The controller is in this slot of the chassis. |
-| `--file` | `FILE` | Also write the report to this file. |
+| `--tag` | `NAME` | A tag to read, also when the device gives no tag list. Can be repeated. |
+| `--pccc` | `ADDRESS` | A data file address of an SLC 500, MicroLogix or PLC-5 to read, for example N7:0 or ST9:0. Needs --originator. Can be repeated. |
+| `--io` | `TYPE:HEARTBEAT:INPUT:SIZE[:CONFIG]` | Receive I/O data for 3 seconds. TYPE is input-only or listen-only; then the heartbeat point, the input point and its octets, for example input-only:152:100:32. Some devices also need the configuration assembly instance, as a fifth part. It sends no output data and no configuration data. Some devices stop the data of the owner when a listen-only connection closes: do not use listen-only on a device that controls equipment. It asks for confirmation, and --read-only refuses it. Needs --originator. Can be repeated. |
+| `--rpi` | `DURATION` | With --io: the packet interval, 1ms to 10s. For listen-only, give the interval of the connection that owns the data. Default: 100ms. Default: `100ms`. |
+| `--no-connections` |  | Open no connection: leave out the class 3 and I/O checks. |
+| `--file` | `FILE` | The file of the report. Default: probe-<date>-<id>.json in the working directory. |
+
+## `ethip probe-write`
+
+Check the writes of one device and write a report. For a test bench only: each value that you name changes for a moment, then the command puts the earlier value back. Choose data that moves no equipment. Without a name, it lists tags and writes nothing. --outputs and --reset disturb the device, and the command cannot take them back. The report holds the address, the names and the values of the device. The command sends it to nobody.
+
+```text
+ethip probe-write [--help] [--slot=N] [--tag=NAME] [--pccc=ADDRESS] [--plc5=ADDRESS] [--attribute=PATH] [--file=FILE] [--outputs=POINT:SIZE] [--input=POINT:SIZE] [--config=N] [--data=OCTETS] [--reset] [GLOBAL OPTIONS] DEVICE
+```
+
+Output formats: `table`, `json`. JSON schema: `ethip-cli/probe-write/1`.
+
+| Parameter | Description |
+|---|---|
+| `DEVICE` | host[:port], an alias of the site profile, or host/port,link (a route). |
+
+| Option | Value | Description |
+|---|---|---|
+| `-h`, `--help` |  | Show the help of this command. |
+| `--slot` | `N` | The controller is in this slot of the chassis. |
+| `--tag` | `NAME` | A tag to write. Can be repeated. |
+| `--pccc` | `ADDRESS` | A data file address of an SLC 500 or MicroLogix to write, for example N7:0. Needs --originator. Can be repeated. |
+| `--plc5` | `ADDRESS` | A data file address of a PLC-5 to write. Needs --originator. Can be repeated. |
+| `--attribute` | `PATH` | An attribute, class/instance/attribute. The command writes the octets that it has now: the value does not change. Can be repeated. |
+| `--file` | `FILE` | The file of the report. Default: probe-write-<date>-<id>.json in the working directory. |
+| `--outputs` | `POINT:SIZE` | Own the outputs of the device for some seconds: the connection point and the octets of the outputs, for example 150:32. The device gets zeros in idle. Needs --input and --originator. |
+| `--input` | `POINT:SIZE` | With --outputs: the connection point and the octets of the data that the device sends, for example 100:32. |
+| `--config` | `N` | With --outputs: the configuration assembly instance. The command sends no configuration data. |
+| `--data` | `OCTETS` | With --outputs: also send these octets in run, hexadecimal. The device applies them: equipment can move. |
+| `--reset` |  | Restart the device at the end (Reset service, type 0), and wait until it answers again. The process that it controls stops. |
 
 ## `ethip programs`
 
@@ -1043,10 +1077,10 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/template/1`.
 
 ## `ethip ui`
 
-Explore devices in a web browser on this computer: discover, list tags, read values, check health, and write a tag with a confirmation in the page. Listens on a loopback address only. Runs until Ctrl+C.
+Work with devices in a web browser on this computer: every command of ethip has its place in the page, and each change asks for a confirmation there. Listens on a loopback address only. Runs until Ctrl+C.
 
 ```text
-ethip ui [--help] [--listen=ADDRESS:PORT] [--duration=DURATION] [GLOBAL OPTIONS]
+ethip ui [--help] [--listen=ADDRESS:PORT] [--duration=DURATION] [--open] [--serve-config=FILE] [GLOBAL OPTIONS]
 ```
 
 | Option | Value | Description |
@@ -1054,6 +1088,8 @@ ethip ui [--help] [--listen=ADDRESS:PORT] [--duration=DURATION] [GLOBAL OPTIONS]
 | `-h`, `--help` |  | Show the help of this command. |
 | `--listen` | `ADDRESS:PORT` | The loopback address and the TCP port of the page. Default: 127.0.0.1 and a free port. Other computers cannot connect. |
 | `--duration` | `DURATION` | Stop after this time. Default: run until Ctrl+C. |
+| `--open` |  | Also open the page in the default browser. The address does not appear in the list of the processes. |
+| `--serve-config` | `FILE` | A configuration of 'ethip serve' that the page can run; repeat it, at most 32 times. A configuration can start programs: the page runs only the files given here. |
 
 ## `ethip undo`
 

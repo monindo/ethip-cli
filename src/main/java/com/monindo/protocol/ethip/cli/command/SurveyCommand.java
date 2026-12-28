@@ -46,6 +46,10 @@ public final class SurveyCommand extends BaseCommand {
         List<Object> list = new ArrayList<>();
         int failed = 0;
         for (int i = 0; i < targets.size(); i++) {
+            if (context.stopRequested()) {
+                context.note("note: stopped. " + (targets.size() - i) + " devices were not read.");
+                break;
+            }
             Device device = context.session().device(targets.get(i), OptionalInt.empty());
             try {
                 Snapshot s = Snapshots.take(context, device);
@@ -65,9 +69,10 @@ public final class SurveyCommand extends BaseCommand {
                         "tagError", null, "error",
                         String.valueOf(e.getMessage())));
             }
+            context.progress(device.toString(), null, i + 1, targets.size());
         }
         emitTable(map("devices", list), table);
-        return outcome(targets.size() - failed, failed);
+        return outcome(list.size() - failed, failed);
     }
 
     private void write(Path file, Snapshot snapshot) {

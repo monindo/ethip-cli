@@ -11,6 +11,7 @@ import com.monindo.protocol.ethip.cli.config.Limits;
 import com.monindo.protocol.ethip.cli.config.SecureFiles;
 import com.monindo.protocol.ethip.cli.config.Yaml;
 import com.monindo.protocol.ethip.cli.resolve.Networks;
+import com.monindo.protocol.ethip.cli.resolve.SharedAddresses;
 import com.monindo.protocol.ethip.cli.resolve.Values;
 import com.monindo.protocol.ethip.server.IpNetwork;
 import java.io.IOException;
@@ -32,14 +33,23 @@ public final class ServeConfigReader {
     private static final Duration MAX_SCRIPT = Duration.ofSeconds(50);
 
     private final Path base;
+    private final SharedAddresses shared;
     private final Set<String> names = new HashSet<>();
 
-    private ServeConfigReader(Path base) {
+    private ServeConfigReader(Path base, SharedAddresses shared) {
         this.base = base;
+        this.shared = shared;
     }
 
-    /** Reads the file. */
-    public static ServeConfig read(Path file) {
+    /**
+     * Reads the file.
+     *
+     * @param file the configuration file
+     * @param shared the addresses that no entry of {@code writes.allow-from} may hold
+     * @return the configuration
+     * @throws CliException a usage error that says where the file is wrong
+     */
+    public static ServeConfig read(Path file, SharedAddresses shared) {
         String text;
         try {
             text = SecureFiles.read(file, Limits.MAX_CONFIG_BYTES);
@@ -47,7 +57,7 @@ public final class ServeConfigReader {
             throw new CliException(ExitCode.USAGE, file + ": " + SecureFiles.reason(e));
         }
         Path parent = file.toAbsolutePath().getParent();
-        return new ServeConfigReader(parent).config(Yaml.readMap(text, file.toString()));
+        return new ServeConfigReader(parent, shared).config(Yaml.readMap(text, file.toString()));
     }
 
     private ServeConfig config(Yaml.YamlMap m) {
@@ -276,8 +286,12 @@ public final class ServeConfigReader {
         return Networks.address(text).orElseThrow(() -> where.error("'" + text + "' is not an IP address"));
     }
 
-    private static IpNetwork network(Yaml.YamlValue v) {
-        return Networks.network(v.text()).orElseThrow(
+    private IpNetwork network(Yaml.YamlValue v) {
+        IpNetwork n = Networks.network(v.text()).orElseThrow(
                 () -> v.error("'allow-from' holds addresses or networks, for example 192.0.2.0/24"));
+        shared.refusal(v.text()).ifPresent(reason -> {
+            throw v.error("allow-from: " + reason);
+        });
+        return n;
     }
 }

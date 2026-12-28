@@ -9,11 +9,12 @@ import com.monindo.protocol.ethip.cli.Main;
 import com.monindo.protocol.ethip.cli.RootCommand;
 import com.monindo.protocol.ethip.cli.config.SiteProfile;
 import com.monindo.protocol.ethip.cli.mcp.McpServer;
+import com.monindo.protocol.ethip.cli.output.Capture;
 import com.monindo.protocol.ethip.cli.output.OutputFormat;
 import com.monindo.protocol.ethip.cli.safety.Confirmer;
+import com.monindo.protocol.ethip.cli.ui.Settings;
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.io.Writer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -119,58 +120,6 @@ public final class McpCommand extends BaseCommand {
 
     /** The global options of {@code mcp} that each tool call keeps. */
     static List<String> globals(RootCommand r) {
-        List<String> g = new ArrayList<>();
-        add(g, "--site", r.site());
-        add(g, "--broadcast", r.broadcast());
-        add(g, "--originator", r.originator());
-        add(g, "--timeout", r.timeout());
-        if (r.anomalyReports()) {
-            g.add("--anomaly-reports");
-        }
-        return g;
-    }
-
-    private static void add(List<String> g, String option, String value) {
-        if (value != null) {
-            g.add(option + "=" + value);
-        }
-    }
-
-    /** Keeps what a command writes, up to a limit; beyond it, the text is cut. */
-    private static final class Capture extends Writer {
-
-        private final StringBuilder sb = new StringBuilder();
-        private final int max;
-        private boolean overflow;
-
-        Capture(int max) {
-            this.max = max;
-        }
-
-        @Override
-        public synchronized void write(char[] chars, int off, int len) {
-            int room = max - sb.length();
-            overflow |= len > room;
-            sb.append(chars, off, Math.max(0, Math.min(len, room)));
-        }
-
-        @Override
-        public void flush() {
-            // Nothing is buffered.
-        }
-
-        @Override
-        public void close() {
-            // Nothing to release.
-        }
-
-        synchronized boolean overflow() {
-            return overflow;
-        }
-
-        @Override
-        public synchronized String toString() {
-            return sb.toString();
-        }
+        return new Settings(r.site(), r.broadcast(), r.originator(), r.timeout(), r.anomalyReports()).globals();
     }
 }

@@ -104,6 +104,16 @@ public final class Context implements AutoCloseable {
         }
     }
 
+    /** Tells that one step of a long run ended; {@code total} is 0 when nobody knows the number of steps. */
+    public void progress(String step, String outcome, int done, int total) {
+        host.progress().step(step, outcome, done, total);
+    }
+
+    /** Whether the page asked this run to stop. A run at the command line ends with its process. */
+    public boolean stopRequested() {
+        return host.stop().map(StopSignal::requested).orElse(false);
+    }
+
     /** Whether a person reads the output. */
     public boolean terminal() {
         return terminal;

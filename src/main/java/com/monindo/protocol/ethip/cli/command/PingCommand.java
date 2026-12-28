@@ -34,7 +34,7 @@ public final class PingCommand extends DeviceCommand {
         List<Object> replies = new ArrayList<>();
         int ok = 0;
         EthipException first = null;
-        for (int i = 1; i <= count; i++) {
+        for (int i = 1; i <= count && !context.stopRequested(); i++) {
             long start = System.nanoTime();
             Double ms = null;
             String error = null;
@@ -47,6 +47,7 @@ public final class PingCommand extends DeviceCommand {
                 error = e.getMessage();
             }
             table.row(i, ms, error);
+            context.progress(String.valueOf(i), error, i, count);
             replies.add(map("sequence", i, "milliseconds", ms, "error", error));
         }
         emitTable(map("device", device.toString(), "replies", replies, "answered", ok), table);

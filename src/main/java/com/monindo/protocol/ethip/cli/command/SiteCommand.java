@@ -106,6 +106,11 @@ public final class SiteCommand implements java.util.concurrent.Callable<Integer>
         }
 
         @Override
+        public String schema() {
+            return "ethip-cli/site-show/1";
+        }
+
+        @Override
         public Integer call() {
             format();
             SiteProfile p = name != null ? context.session().profiles().load(name) : context.session().profile()
@@ -114,9 +119,10 @@ public final class SiteCommand implements java.util.concurrent.Callable<Integer>
                     .row("broadcast", p.broadcast().orElse(null)).row("originator", p.originator().orElse(null))
                     .row("timeout", p.timeout().orElse(null)).row("read-only", p.readOnly());
             p.devices().keySet().stream().sorted().forEach(k -> table.row("device " + k, p.devices().get(k)));
+            p.writable().forEach(w -> table.row("mcp writable", w));
             emitTable(map("name", p.name(), "broadcast", p.broadcast().orElse(null), "originator",
                     p.originator().orElse(null), "timeout", p.timeout().orElse(null), "readOnly", p.readOnly(),
-                    "devices", new java.util.TreeMap<>(p.devices())), table);
+                    "devices", new java.util.TreeMap<>(p.devices()), "writable", p.writable()), table);
             return ExitCode.SUCCESS.code();
         }
     }

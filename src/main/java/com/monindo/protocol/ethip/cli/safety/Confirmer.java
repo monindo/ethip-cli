@@ -2,6 +2,7 @@ package com.monindo.protocol.ethip.cli.safety;
 
 import com.monindo.protocol.ethip.cli.Ascii;
 import java.io.Console;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -19,6 +20,17 @@ public interface Confirmer {
      * @return {@code true} for yes, {@code false} for any other answer, or empty when no terminal can ask
      */
     Optional<Boolean> ask(String question);
+
+    /**
+     * Asks to confirm a plan. A terminal asks the question; a confirmer that can show every change uses the plan.
+     *
+     * @param plan all the changes, in the order in which they are sent
+     * @param question the question, on one line; of a plan with several changes, it names the first only
+     * @return the answer, as {@link #ask(String)} gives it
+     */
+    default Optional<Boolean> ask(List<Change> plan, String question) {
+        return ask(question);
+    }
 
     /**
      * Confirms one question that a person approved before, and no other one. The question holds the change and the

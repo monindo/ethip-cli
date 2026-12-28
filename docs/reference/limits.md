@@ -19,7 +19,15 @@ page.
 | `within` of a checkout step | 0s | up to 60s |
 | elements of one tag of `sim` | 10000 | fixed |
 | size of a site profile, a tag list or a snapshot | 4 MiB | fixed |
+| jobs that wait or run at the same time in the page of `ui` | 32 | fixed |
+| jobs of the page of `ui` that run until they are stopped | 8 | 12h each, 24h for `sim` and `serve` |
+| time to confirm a change in the page of `ui` | 5m | fixed |
+| files that one session of `ui` takes from the browser | 32 | fixed |
+| size of one of these files | 4 MiB | fixed |
 | size of a checkout plan or a `serve` configuration | 1 MiB | fixed |
+| names of each option of one `probe` | 20 | fixed |
+| names of one `probe-write` | 20 | fixed |
+| text of a value that `probe-write` changes | 20000 characters | fixed |
 | audit trail | 10 MiB, 5 old files | fixed |
 | tags and assemblies of one `serve` configuration | 1000 | fixed |
 | `serve` source `every` | 10s | 1s or more |
