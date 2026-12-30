@@ -27,6 +27,8 @@ ethip diff plc.json 192.0.2.10 --slot 0 --live
 ethip diff monday.json friday.json
 ```
 
+To write earlier values back, read [Write a snapshot back](write-a-snapshot-back.md).
+
 ## Copy a controller into a simulator
 
 ```bash

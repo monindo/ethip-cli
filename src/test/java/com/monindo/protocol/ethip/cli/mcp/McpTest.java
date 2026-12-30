@@ -150,6 +150,39 @@ class McpTest {
     }
 
     @Test
+    void aServerThatRunsKeepsTheSiteOfItsStart() throws Exception {
+        profile("mcp: { writable: [ \"plc Counter\" ] }\n");
+        // Another site gives the name plc to no device, and lets an agent write another tag.
+        Files.writeString(dir.resolve("config/sites/other.yaml"), "devices: { line: \"" + site.device()
+                + "\" }\nmcp: { writable: [ \"line Speed\", \"" + site.device() + " Speed\" ] }\n");
+        assertThat(site.run("site", "use", "lab").code()).isZero();
+        try (Client mcp = new Client("mcp", "--allow-write")) {
+            mcp.initialize();
+            // As from another terminal, while the server runs.
+            assertThat(site.run("site", "use", "other").code()).isZero();
+            assertThat(mcp.call("read", Map.of("device", "plc", "names", List.of("Counter"))))
+                    .contains("\"isError\":false");
+            assertThat(mcp.call("write", Map.of("device", "plc", "name", "Counter", "values", List.of("11"))))
+                    .contains("\"isError\":false");
+            assertThat(mcp.call("write", Map.of("device", site.device(), "name", "Speed", "values", List.of("1"))))
+                    .contains("\"isError\":true", "mcp.writable");
+        }
+        assertThat(site.integer("Counter")).isEqualTo(11);
+        assertThat(dir.resolve("state/audit.jsonl")).content().contains("\"site\":\"lab\"")
+                .doesNotContain("\"site\":\"other\"");
+        // A server without a site stays without one.
+        assertThat(site.run("site", "use", "--none").code()).isZero();
+        try (Client mcp = new Client("mcp")) {
+            mcp.initialize();
+            assertThat(site.run("site", "use", "lab").code()).isZero();
+            assertThat(mcp.call("read", Map.of("device", "plc", "names", List.of("Counter"))))
+                    .contains("\"isError\":true");
+            assertThat(mcp.call("read", Map.of("device", site.device(), "names", List.of("Counter"))))
+                    .contains("\"isError\":false");
+        }
+    }
+
+    @Test
     void theOptionsThatCannotBeHonouredAreRefused() throws Exception {
         profile("");
         List<String[]> wrong = new ArrayList<>();

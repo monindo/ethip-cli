@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -44,8 +45,41 @@ public final class Profiles {
 
     /** Writes a profile. */
     public void save(SiteProfile profile) {
-        try {
+        locked(() -> {
             SecureFiles.write(file(profile.name()), profile.write());
+            return true;
+        });
+    }
+
+    /**
+     * Changes a profile and keeps the rest of its file, comments included. Two programs that change one profile at the
+     * same time do it one after the other: each one reads the file that the other wrote.
+     *
+     * @param name the name of the profile
+     * @param change gives the new values from the values of the file
+     * @return whether the comments and the order of the file stayed; {@code false} when the file had a form that only a
+     *         new file could replace
+     */
+    public boolean change(String name, UnaryOperator<SiteProfile> change) {
+        Path file = file(name);
+        load(name);
+        return locked(() -> {
+            String text = SecureFiles.read(file, Limits.FILE_BYTES);
+            SiteProfile now = SiteProfile.read(name, text, file.toString());
+            SiteProfile next = change.apply(now);
+            Optional<String> edited = ProfileEdit.apply(text, now, next);
+            SecureFiles.write(file, edited.orElseGet(next::write));
+            return edited.isPresent();
+        });
+    }
+
+    private interface Work {
+        boolean run() throws IOException;
+    }
+
+    private boolean locked(Work work) {
+        try {
+            return SecureFiles.exclusive(dirs.sites().resolve(".lock"), work::run);
         } catch (IOException e) {
             throw new CliException(ExitCode.INTERNAL, "cannot write the profile: " + SecureFiles.reason(e));
         }
@@ -100,6 +134,15 @@ public final class Profiles {
             SecureFiles.write(defaultFile(), name + "\n");
         } catch (IOException e) {
             throw new CliException(ExitCode.INTERNAL, "cannot set the default site: " + SecureFiles.reason(e));
+        }
+    }
+
+    /** Has no default site any more. */
+    public void useNone() {
+        try {
+            Files.deleteIfExists(defaultFile());
+        } catch (IOException e) {
+            throw new CliException(ExitCode.INTERNAL, "cannot remove the default site: " + SecureFiles.reason(e));
         }
     }
 

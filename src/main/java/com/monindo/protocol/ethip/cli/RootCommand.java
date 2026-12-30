@@ -35,7 +35,7 @@ public final class RootCommand implements Callable<Integer> {
 
     @Option(names = "--site", paramLabel = "NAME", scope = ScopeType.INHERIT,
             description = "The site profile to use. Default: the ETHIP_SITE environment variable, else the site of "
-                    + "'ethip site use'.")
+                    + "'ethip site use'. An empty value, --site=, uses no site.")
     private String site;
 
     @Option(names = "--broadcast", paramLabel = "ADDRESS[:PORT]", scope = ScopeType.INHERIT,

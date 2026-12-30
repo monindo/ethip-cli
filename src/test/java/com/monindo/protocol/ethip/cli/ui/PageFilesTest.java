@@ -116,20 +116,22 @@ class PageFilesTest {
             }
         }
         Map<String, Object> brand = JsonReader.readObject(text(DIR.resolve("brand.json")));
-        assertThat(brand).containsEntry("maker", "Monindo");
-        // Each text colour is readable on both backgrounds of its theme (WCAG 2.2 AA).
+        assertThat(brand.keySet()).containsExactlyInAnyOrder("vendor", "tool", "protocol", "web", "copyright",
+                "licence", "notice", "themes");
+        assertThat(brand).containsEntry("vendor", "Monindo");
+        // Each text colour is readable on each ground of its theme (WCAG 2.2 AA).
         for (String theme : List.of("light", "dark")) {
-            Map<String, Object> c = map(brand.get(theme));
-            for (String on : List.of("background", "surface")) {
-                for (String text : List.of("on-" + on, "muted", "primary", "ok", "warning", "error")) {
+            Map<String, Object> c = map(map(brand.get("themes")).get(theme));
+            assertThat(c.keySet()).containsExactlyInAnyOrder("background", "surface", "raised", "line", "text", "muted",
+                    "accent", "on-accent", "ok", "warning", "error");
+            for (String on : List.of("background", "surface", "raised")) {
+                for (String text : List.of("text", "muted", "accent", "ok", "warning", "error")) {
                     assertThat(contrast(c.get(text), c.get(on))).as("%s %s on %s", theme, text, on)
                             .isGreaterThanOrEqualTo(4.5);
                 }
             }
-            for (String fill : List.of("primary", "surface-variant", "error", "warning")) {
-                assertThat(contrast(c.get("on-" + fill), c.get(fill))).as("%s %s", theme, fill)
-                        .isGreaterThanOrEqualTo(4.5);
-            }
+            assertThat(contrast(c.get("on-accent"), c.get("accent"))).as("%s accent", theme)
+                    .isGreaterThanOrEqualTo(4.5);
         }
     }
 

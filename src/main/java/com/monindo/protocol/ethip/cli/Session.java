@@ -45,23 +45,35 @@ public final class Session implements AutoCloseable {
         return new Profiles(dirs);
     }
 
-    /** The profile of the run: {@code --site}, else {@code ETHIP_SITE}, else the default site. */
+    /**
+     * The profile of the run: {@code --site}, else {@code ETHIP_SITE}, else the default site. An empty {@code --site}
+     * means no site, also when there is a default one.
+     */
     public Optional<SiteProfile> profile() {
         if (profile == null) {
             String name = context.options().site() != null ? context.options().site()
                     : context.host().env("ETHIP_SITE").orElseGet(() -> profiles().defaultName().orElse(null));
-            profile = name == null ? Optional.empty() : Optional.of(profiles().load(name));
+            profile = name == null || name.isEmpty() ? Optional.empty() : Optional.of(profiles().load(name));
         }
         return profile;
     }
 
-    /** Why the run is read-only, if it is. */
-    public Optional<String> readOnlyReason() {
+    /** Why the run is read-only whatever its site is, if it is: the option, the variable or the lock of the host. */
+    public Optional<String> runLock() {
         if (context.options().readOnly()) {
             return Optional.of("--read-only is given");
         }
         if (context.host().env("ETHIP_READ_ONLY").filter("1"::equals).isPresent()) {
             return Optional.of("ETHIP_READ_ONLY=1 is set");
+        }
+        return context.host().lock();
+    }
+
+    /** Why the run is read-only, if it is. */
+    public Optional<String> readOnlyReason() {
+        Optional<String> run = runLock();
+        if (run.isPresent()) {
+            return run;
         }
         if (profile().filter(SiteProfile::readOnly).isPresent()) {
             return Optional.of("the site profile '" + profile().orElseThrow().name() + "' says read-only");

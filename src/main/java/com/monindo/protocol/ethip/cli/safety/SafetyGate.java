@@ -113,6 +113,10 @@ public final class SafetyGate {
         } catch (EthipException e) {
             record(change, failure(e), plan, 0, true);
             throw e;
+        } catch (java.util.concurrent.CompletionException e) {
+            // As in apply: the request can be in the device, so the trail has it.
+            record(change, e.getCause() instanceof EthipException x ? failure(x) : "failed", plan, 0, true);
+            throw e;
         }
         record(change, "ok", plan, 0, false);
     }
@@ -129,6 +133,9 @@ public final class SafetyGate {
             sender.send(change);
         } catch (EthipException e) {
             written(change, failure(e));
+            throw e;
+        } catch (java.util.concurrent.CompletionException e) {
+            written(change, e.getCause() instanceof EthipException x ? failure(x) : "failed");
             throw e;
         }
         return written(change, "ok");

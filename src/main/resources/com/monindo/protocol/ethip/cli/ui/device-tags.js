@@ -1,7 +1,7 @@
 // The tags of a Logix controller: a list of any length at the left, the selected tag at the right.
 import { run, stop } from '/api.js';
-import { C, Command, Rows, age, blank, button, clean, device, failure, fold, icon, info, loading, mark, outcomeLine, pane, pick, round, shown, table, text, trend, types, useNow } from '/parts.js';
-import { about, args, go, loadTags, reading, state } from '/state.js';
+import { C, Command, Rows, age, blank, button, chip, clean, device, failure, fold, icon, info, loading, mark, outcomeLine, pane, pick, round, shown, table, text, trend, types, useNow } from '/parts.js';
+import { about, args, go, hold, interval, loadTags, place, reading, state } from '/state.js';
 import { add } from '/view-watch.js';
 import { locked, propose, useRun } from '/work.js';
 const { h, ref, reactive, computed, watch, onMounted, onBeforeUnmount } = window.Vue;
@@ -148,6 +148,11 @@ export default {
       return names.slice(0, 200);
     };
 
+    // The address holds the open tag, and a load of the page opens it again.
+    watch(selected, (name) => { if (state.tab === 'tags' && state.device === spec) { hold(name); } });
+    const begin = () => { if (!state.wanted && state.item && d.tags && state.item !== selected.value) { const t = d.tags.find((x) => x.name === state.item); if (t) { filter.value = t.name; selected.value = t.name; } } };
+    onMounted(begin);
+    watch(() => d.tags, begin);
     // A tag that the person chose in the search.
     watch(() => [state.wanted, d.tags], () => {
       if (state.wanted && d.tags) {
@@ -171,7 +176,7 @@ export default {
         return;
       }
       if (d.live) {
-        const r = await run('watch', args(spec, { names, poll: '1s' }), {
+        const r = await run('watch', args(spec, { names, poll: interval() }), {
           started: (id) => { if (mine === turn) { liveJob.value = id; } else { stop(id); } },
           data: (v, time) => reading(spec, v.name, v.value, v.error, time),
         });
@@ -192,9 +197,10 @@ export default {
     }
     const later = (all = false, ms = 250) => { clearTimeout(timer); timer = setTimeout(() => follow(all), ms); };
     watch(() => d.live, () => later(true, 0));
+    watch(interval, () => { if (d.live) { later(true, 0); } });
     watch(() => d.again, () => { if (d.tagError) { loadTags(spec); } else { later(true, 0); } });
     watch(selected, () => { if (tag.value && !d.values[tag.value.name]) { later(); } });
-    onBeforeUnmount(() => { clearTimeout(timer); turn++; if (liveJob.value) { stop(liveJob.value); } d.live = false; });
+    onBeforeUnmount(() => { clearTimeout(timer); turn++; if (liveJob.value) { stop(liveJob.value); } });
 
     // ---- one change
 
@@ -259,7 +265,7 @@ export default {
         return h('span', { class: 'mark error', title: clean(v.error) }, [icon('error', 15), 'not read']);
       }
       const old = !d.live && now.value - v.at > OLD;
-      return h('span', { key: v.hits, class: ['value num', v.hits && 'hit', old && 'old'], title: old ? `Read ${age(v.at, now.value)}` : undefined }, [typeof v.value === 'boolean' ? h('span', { class: ['lamp', v.value && 'on'] }) : null, shown(v.value), old ? ' old' : '']);
+      return h('span', { key: v.hits, class: ['value num', v.hits && 'hit', old && 'old'], title: old ? `Read ${age(v.at, now.value)}` : undefined }, [old ? chip('quiet', 'old') : null, typeof v.value === 'boolean' ? h('span', { class: ['lamp', v.value && 'on'] }) : null, shown(v.value)]);
     };
     const row = ({ index: n }) => {
       const r = rows.value[n];
@@ -291,19 +297,19 @@ export default {
       }
       const v = d.values[t.name];
       const old = v && !d.live && now.value - v.at > OLD;
-      return h('aside', { class: 'pane detail', 'aria-label': 'Selected tag' }, [h('div', { class: 'detail-top' }, [h('h2', { class: 'wrap' }, device(t.name, 400)), round('close', 'Close', { size: 'x-small', id: 'detail-close', onClick: () => { selected.value = null; } })]), h('div', { class: 'muted' }, clean(t.type || '', 40)),
+      return h('aside', { class: 'pane detail', 'data-detail': '', 'aria-label': 'Selected tag' }, [h('div', { class: 'detail-top' }, [h('h2', { class: 'wrap' }, device(t.name, 400)), round('close', 'Close', { size: 'x-small', id: 'detail-close', onClick: () => { selected.value = null; } })]), h('div', { class: 'muted' }, clean(t.type || '', 40)),
         !single(t) ? structure(t) : [
           v && v.error ? failure({ error: v.error, code: 4 }, null, 'read') : h('div', { class: ['big num wrap', old && 'old'] }, [v && typeof v.value === 'boolean' ? h('span', { class: ['lamp large', v.value && 'on'] }) : null, v ? shown(v.value) : usable(t.name) ? '…' : '']), usable(t.name) ? null : h('p', { class: 'muted' }, 'The command cannot use this name, so the value cannot be read.'),
-          v ? h('div', { class: 'form' }, [h('span', { class: 'muted grow' }, d.live ? 'Live, read every second' : `Read ${age(v.at, now.value)}`), button({ id: 'to-watch', variant: 'outlined', title: 'Adds this tag to the Watch view', onClick: () => { add(spec, t.name); go('watch'); } }, 'Watch')]) : null,
+          v ? h('div', { class: 'form' }, [h('span', { class: 'muted grow' }, d.live ? `Live, read every ${interval()}` : `Read ${age(v.at, now.value)}`), button({ id: 'to-watch', variant: 'outlined', title: 'Adds this tag to the Watch view', onClick: () => { add(spec, t.name); go('watch'); } }, 'Watch')]) : null,
           v ? trend(v.trend) : null, writer(t)],
         change.list ? h('p', { class: 'num wrap', id: 'element-values' }, clean(change.list.map((x) => shown(x)).join(', '), 4000)) : null, change.error ? failure(change.error, null, 'write') : null,
         change.done ? outcomeLine('ok', `Written: ${clean(change.done)}. Undo in Changes writes the value before back.`) : null]);
     };
-    const words = () => ['read', ...(d.slot === null ? [] : [`--slot=${d.slot}`]), ...(count() > 1 ? [`--count=${count()}`] : []), spec, ...(tag.value ? [tag.value.name] : ['NAME'])];
-    const none = () => pane(null, null, [failure(d.tagError, () => loadTags(spec), 'tags'), h('p', { class: 'lead' }, ['Other ways to the data of this device: ', h('a', { href: '#device/files' }, 'Data files'), ' for an SLC 500, a MicroLogix or a PLC-5, and ', h('a', { href: '#device/objects' }, 'Objects'), ' for any device.']), another()]);
+    const words = () => ['read', ...(count() > 1 ? [`--count=${count()}`] : []), spec, ...(tag.value ? [tag.value.name] : ['NAME'])];
+    const none = () => pane(null, null, [failure(d.tagError, () => loadTags(spec), 'tags'), h('p', { class: 'lead' }, ['Other ways to the data of this device: ', h('a', { href: place('device', 'files') }, 'Data files'), ' for an SLC 500, a MicroLogix or a PLC-5, and ', h('a', { href: place('device', 'objects') }, 'Objects'), ' for any device.']), another()]);
 
     return () => (d.tagError ? none() : !d.tags ? pane(null, null, loading('Reading the tag list.'))
-      : [h('div', { class: ['list-detail', tag.value && 'open'], onKeydown: shut }, [h('section', { class: 'pane flush table' }, [
+      : [h('div', { class: ['list-detail', tag.value && 'open'], onKeydown: shut }, [h('section', { class: 'pane flush table', 'data-list': '' }, [
         h('div', { class: 'tools' }, [h(C.VTextField, { id: 'filter', placeholder: 'Filter the tags by a part of the name', 'aria-label': 'Filter the tags', modelValue: filter.value, 'onUpdate:modelValue': (x) => { filter.value = x || ''; later(); }, clearable: true, maxlength: 200, prependInnerIcon: undefined }),
           h('span', { class: 'muted num nowrap', id: 'count' }, `${total.value.toLocaleString('en')} of ${d.tags.length.toLocaleString('en')}`)]),
         readError.value ? failure(readError.value, null, d.live ? 'watch' : 'read') : null,

@@ -62,6 +62,12 @@ The exit code is 6 when a check has the outcome `fail` or `no-answer`, or when a
 trail or the report cannot be written, it is 1, unless a value was not put back. When the device does not answer at all, it
 is 3 and there is no report.
 
+## Values that are not back
+
+`checkout`, `undo` and `restore` give the list `notRestored`: each value that the command could not write back. It is empty when all is
+well. Each entry has `device`, `target`, `before` (the value to write) and `reason`. The value can be in the device or not: read
+it before you write.
+
 ## Exit codes
 
 The [command reference](commands.md#exit-codes) lists the exit codes. A script can use them:

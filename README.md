@@ -36,7 +36,8 @@ trust, and tell us the result. [Check a real device](docs/how-to/check-a-real-de
 - **Read**: Logix tags and structures, PCCC data, CIP attributes and assemblies, with `read`, `watch`, `tags`, `pccc`,
   `attr` and `assembly`.
 - **Change values safely**: `write` and the other change commands have a dry run, a confirmation, an audit trail and a
-  read-only lock. `undo` writes back the values before a session.
+  read-only lock. `undo` writes back the values before a session, and `restore` the values of a snapshot for the tags that you
+  name.
 - **Exchange I/O data**: `io listen` and `io run` open a class 1 connection.
 - **Audit a site**: `survey` writes a report, `audit health` finds problems, `snapshot` and `diff` show what changed.
 - **Check a commissioning plan**: `checkout` writes Markdown and JUnit reports.

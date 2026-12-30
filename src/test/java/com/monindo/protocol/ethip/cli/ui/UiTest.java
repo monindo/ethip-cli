@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.monindo.protocol.ethip.cli.Main;
 import com.monindo.protocol.ethip.cli.TestSite;
 import com.monindo.protocol.ethip.cli.json.Json;
+import com.monindo.protocol.ethip.cli.json.JsonException;
 import com.monindo.protocol.ethip.cli.json.JsonReader;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -59,23 +60,36 @@ class UiTest {
     private String cookie;
     private long after;
     private List<String> extra = List.of();
+    private String shows;
 
     @BeforeEach
     void start() {
         site = new TestSite(dir);
     }
 
-    @AfterEach
-    void stop() throws InterruptedException {
+    private void stopServer() throws InterruptedException {
         if (server != null) {
             server.interrupt();
             server.join(30_000);
         }
+    }
+
+    @AfterEach
+    void stop() throws InterruptedException {
+        stopServer();
         http.close();
         site.close();
     }
 
+    /** Starts the page, and works without a site when the start names none. */
     private void ui(String... globals) throws Exception {
+        begin(globals);
+        if (Boolean.FALSE.equals(get("/api/info").get("chosen"))) {
+            assertThat(json(post("/api/site", "{\"site\":\"\"}"))).containsEntry("chosen", true);
+        }
+    }
+
+    private void begin(String... globals) throws Exception {
         PipedWriter out = new PipedWriter();
         BufferedReader from = new BufferedReader(new PipedReader(out, 1 << 16));
         code = new CompletableFuture<>();
@@ -115,10 +129,23 @@ class UiTest {
 
     private HttpResponse<String> post(String path, String body) throws IOException, InterruptedException {
         return send(keyed(path).header("Origin", base).header("Content-Type", "application/json")
+                .header("X-Ethip-Revision", revision())
                 .POST(BodyPublishers.ofString(body)));
     }
 
-    private Map<String, Object> json(HttpResponse<String> r) throws Exception {
+    /** The state that this page shows: the last one of the server, unless a test keeps an earlier one. */
+    private String revision() throws IOException, InterruptedException {
+        if (shows != null) {
+            return shows;
+        }
+        try {
+            return String.valueOf(json(send(keyed("/api/info"))).get("revision"));
+        } catch (JsonException e) {
+            throw new IOException(e);
+        }
+    }
+
+    private Map<String, Object> json(HttpResponse<String> r) throws JsonException {
         return JsonReader.readObject(r.body(), LIMITS);
     }
 
@@ -414,6 +441,10 @@ class UiTest {
         assertThat(site.run("--yes", "write", d, "Counter", "8").code()).isZero();
         assertThat(run("diff-live", "first", snapshot, "device", d).get("result")).asString()
                 .contains("before=7", "after=8");
+        Map<String, Object> back = planned("restore", "device", d, "first", snapshot, "names", List.of("Counter"));
+        assertThat(back.get("changes")).asString().contains("before=8", "value=7");
+        assertThat(wait(job("/api/send", body("plan", back.get("plan"))), "end")).containsEntry("code", 0L);
+        assertThat(site.integer("Counter")).isEqualTo(7);
         String other = file("snapshot.json", files(end).get("snapshot.json").replace("Test PLC", "Other"));
         assertThat(run("diff", "first", snapshot, "second", other).get("result")).asString().contains("Other");
 
@@ -528,7 +559,11 @@ class UiTest {
         }
         assertThat(run("site-add", "name", "../x")).containsEntry("code", 2L);
         assertThat(run("site-use", "name", "locked")).containsEntry("code", 0L);
-        assertThat(get("/api/info")).containsEntry("site", "locked").extracting("readOnly").isNotNull();
+        assertThat(get("/api/info")).as("the default of the next start does not change this one")
+                .containsEntry("site", null).containsEntry("readOnly", null);
+        assertThat(json(post("/api/site", "{\"site\":\"locked\"}"))).containsEntry("site", "locked")
+                .extracting("readOnly").isNotNull();
+        assertThat(json(post("/api/site", "{\"site\":\"open\"}"))).containsEntry("readOnly", null);
         assertThat(run("site-use", "name", "open")).containsEntry("code", 0L);
         assertThat(run("site-remove", "name", "open")).containsEntry("code", 0L);
         Files.writeString(dir.resolve("config/sites/bad.yaml"), "nonsense: [");
@@ -603,15 +638,16 @@ class UiTest {
         assertThat(next).containsEntry("broadcast", "192.0.2.255");
         assertThat(post("/api/send", body("plan", plan)).statusCode()).as("a plan of the earlier settings")
                 .isEqualTo(410);
-        for (String wrong : List.of("{\"timeout\":\"9h\"}", "{\"site\":\"nothing\"}", "{\"originator\":\"x\"}")) {
+        for (String wrong : List.of("{\"timeout\":\"9h\"}", "{\"originator\":\"x\"}")) {
             assertThat(json(post("/api/settings", wrong)).get("error")).as(wrong).isNotNull();
         }
+        assertThat(post("/api/settings", "{\"site\":\"x\"}").statusCode()).isEqualTo(400);
         assertThat(post("/api/settings", "{\"readOnly\":false}").statusCode()).isEqualTo(400);
         assertThat(post("/api/settings", "{\"timeout\":5}").statusCode()).isEqualTo(400);
         assertThat(get("/api/info")).containsEntry("broadcast", "192.0.2.255");
         String job = job("/api/jobs", body("operation", "watch", "arguments", args("device", site.device(), "names",
                 List.of("Counter"))));
-        assertThat((String) json(post("/api/settings", "{}")).get("error")).contains("a job runs");
+        assertThat((String) json(post("/api/settings", "{}")).get("error")).contains("a task runs");
         post("/api/stop", body("job", job));
         wait(job, "end");
     }
@@ -658,6 +694,9 @@ class UiTest {
         ProcessBuilder[] started = new ProcessBuilder[1];
         try (Browser b = Browser.open(site.host(InputStream.nullInputStream()), state, url, p -> started[0] = p)) {
             assertThat(started[0].command()).containsExactly("xdg-open", "open.html");
+            // The browser can keep the output of the program: it is not a pipe that nobody reads.
+            assertThat(started[0].redirectOutput()).isEqualTo(ProcessBuilder.Redirect.DISCARD);
+            assertThat(started[0].redirectError()).isEqualTo(ProcessBuilder.Redirect.DISCARD);
             Path file = started[0].directory().toPath().resolve("open.html");
             assertThat(file).content().contains(url.toString());
             assertThat(Files.getPosixFilePermissions(file)).hasSize(2);
@@ -669,6 +708,269 @@ class UiTest {
             throw new IOException("no program");
         })).isInstanceOf(IOException.class);
         assertThat(started[0].directory()).doesNotExist();
+    }
+
+    /** Changes the site as the page does. */
+    private Map<String, Object> goTo(String name, boolean stop) throws Exception {
+        return json(post("/api/site", body("site", name, "stop", stop)));
+    }
+
+    private void profile(String name, String... options) {
+        String[] args = Stream.concat(Stream.of("site", "add", name), Arrays.stream(options)).toArray(String[]::new);
+        assertThat(site.run(args).code()).isZero();
+    }
+
+    @Test
+    void nothingGoesToADeviceBeforeTheChoiceOfASite() throws Exception {
+        profile("plant", "--device", "plc=" + site.device());
+        begin("--broadcast", "192.0.2.255");
+        assertThat(get("/api/info")).containsEntry("chosen", false).containsEntry("site", null);
+        site.run("site", "use", "plant");
+        for (Operations.Operation op : Operations.ALL) {
+            if (!op.home() && op.args().stream().noneMatch(a -> a.required() && a.kind() != Operations.Kind.TEXT)) {
+                Map<String, Object> all = new java.util.LinkedHashMap<>();
+                op.args().stream().filter(a -> a.required()).forEach(a -> all.put(a.name(), site.device()));
+                HttpResponse<String> r = post(op.mode() == Operations.Mode.PLAN ? "/api/plan" : "/api/jobs",
+                        body("operation", op.name(), "arguments", all));
+                assertThat(r.statusCode()).as(op.name()).isEqualTo(409);
+                assertThat(r.body()).contains("choose a site");
+            }
+        }
+        assertThat((String) json(post("/api/settings", "{}")).get("error")).contains("choose a site");
+        assertThat(run("sites").toString()).contains("plant");
+        assertThat((List<?>) get("/api/jobs").get("jobs")).hasSize(1);
+        assertThat(goTo("nothing", false).get("error")).isNotNull();
+        assertThat(post("/api/site", "{}").statusCode()).isEqualTo(400);
+        // The options of the start are not for a site that the person takes in the page.
+        assertThat(goTo("plant", false)).containsEntry("site", "plant").containsEntry("broadcast", null)
+                .extracting("profile").asString().contains("plc=");
+        assertThat(run("read", "device", "plc", "names", List.of("Counter")).toString()).contains("value=7");
+    }
+
+    @Test
+    void theSiteOfThePageIsItsOwn() throws Exception {
+        profile("a", "--device", "plc=" + site.device());
+        profile("b", "--device", "plc=192.0.2.1");
+        site.run("site", "use", "a");
+        ui("--timeout", "2s");
+        assertThat(get("/api/info")).containsEntry("site", "a");
+        site.run("site", "use", "b");
+        Map<String, Object> planned = planned("write", "device", "plc", "name", "Counter", "values", List.of("9"));
+        // A second tab that still shows the site a.
+        String old = revision();
+        assertThat(goTo("", false)).containsEntry("site", null).containsEntry("chosen", true);
+        assertThat(post("/api/send", body("plan", planned.get("plan"))).statusCode()).as("forgotten").isEqualTo(410);
+        shows = old;
+        for (String path : List.of("/api/jobs", "/api/plan")) {
+            HttpResponse<String> r = post(path, body("operation", path.endsWith("plan") ? "write" : "read",
+                    "arguments", args("device", "plc", "name", "Counter", "values", List.of("9"))));
+            assertThat(r.statusCode()).as(path).isIn(400, 409);
+        }
+        assertThat(post("/api/send", body("plan", planned.get("plan"))).statusCode()).isEqualTo(409);
+        assertThat((String) goTo("a", false).get("error")).contains("another tab");
+        shows = null;
+        assertThat(get("/api/events?after=0").get("revision")).asString().isNotEqualTo(old);
+        // Without a site, also not the default one of the terminal; and the command line says it.
+        assertThat(run("read", "device", "plc", "names", List.of("Counter"))).containsEntry("code", 2L);
+        assertThat(get("/api/jobs").toString()).contains("ethip --site= read");
+        assertThat(goTo("a", false).get("settings")).asString().as("the site of the start").contains("timeout=2s");
+        assertThat(goTo("b", false).get("settings")).asString().doesNotContain("2s");
+        assertThat(site.integer("Counter")).isEqualTo(7);
+    }
+
+    @Test
+    void aTaskHoldsTheSiteUntilThePersonStopsIt() throws Exception {
+        profile("a", "--originator", "1:2", "--device", "plc=" + site.device());
+        ui("--site", "a");
+        String live = job("/api/jobs", body("operation", "watch", "arguments", args("device", "plc", "names",
+                List.of("Counter"))));
+        String asks = job("/api/jobs", body("operation", "io-listen", "arguments", args("device", "plc", "input",
+                "100:4", "heartbeat", 152)));
+        wait(live, "data");
+        after = 0;
+        wait(asks, "ask");
+        Map<String, Object> held = goTo("", false);
+        assertThat(held.get("tasks")).asString().contains("io-listen").doesNotContain("watch");
+        assertThat(get("/api/info")).containsEntry("site", "a");
+        assertThat(goTo("", true)).containsEntry("site", null);
+        assertThat(get("/api/jobs").toString()).doesNotContain("state=running").contains("site=a");
+        String again = job("/api/jobs", body("operation", "watch", "arguments", args("device", site.device(), "names",
+                List.of("Counter"))));
+        assertThat(goTo("a", false)).as("a reading stops by itself").containsEntry("site", "a");
+        after = 0;
+        assertThat(wait(again, "end")).isNotNull();
+    }
+
+    @Test
+    void theLockOfAProfileIsForItsSiteAndTheLockOfTheStartForAll() throws Exception {
+        profile("locked", "--read-only", "--device", "plc=" + site.device());
+        profile("open", "--device", "plc=" + site.device());
+        ui("--site", "locked");
+        assertThat(get("/api/info")).containsEntry("siteLocked", true);
+        assertThat(planned("write", "device", "plc", "name", "Counter", "values", List.of("9")))
+                .containsEntry("code", 5L);
+        for (Object[] wrong : new Object[][] {{"site-set", "name", "locked", "timeout", "1s"},
+            {"site-set", "name", "locked", "unset", List.of("read-only")}, {"site-add", "name", "copy"},
+            {"site-add", "name", "locked", "readOnly", true}, {"site-remove", "name", "locked"}}) {
+            assertThat((String) json(post("/api/jobs", body("operation", wrong[0], "arguments",
+                    args(Arrays.copyOfRange(wrong, 1, wrong.length))))).get("error")).contains("read-only");
+        }
+        assertThat(run("site-add", "name", "copy", "readOnly", true)).containsEntry("code", 0L);
+        assertThat(goTo("open", false)).containsEntry("readOnly", null);
+        assertThat(planned("write", "device", "plc", "name", "Counter", "values", List.of("9"))).containsKey("plan");
+        stopServer();
+        ui("--read-only");
+        assertThat(goTo("open", false).get("readOnly")).asString().contains("--read-only");
+        assertThat(run("site-set", "name", "open", "devices", List.of("io=192.0.2.1"))).containsEntry("code", 0L);
+        assertThat(site.run("site", "show", "open").out()).as("the lock of the run is not in the file")
+                .contains("\"io\"", "\"readOnly\": false");
+        assertThat(planned("write", "device", "plc", "name", "Counter", "values", List.of("9")))
+                .containsEntry("code", 5L);
+    }
+
+    @Test
+    void aChangeOfTheOpenProfileForgetsThePlansAndItsEndAsksForASite() throws Exception {
+        profile("a", "--device", "plc=" + site.device());
+        ui("--site", "a");
+        Object plan = planned("write", "device", "plc", "name", "Counter", "values", List.of("9")).get("plan");
+        assertThat(run("site-set", "name", "a", "devices", List.of("plc=192.0.2.1"))).containsEntry("code", 0L);
+        assertThat(post("/api/send", body("plan", plan)).statusCode()).isEqualTo(410);
+        assertThat(run("site-remove", "name", "a")).containsEntry("code", 0L);
+        assertThat(get("/api/info")).containsEntry("chosen", false);
+        assertThat(site.integer("Counter")).isEqualTo(7);
+    }
+
+    @Test
+    void theAuditTrailHasTheSiteOfEachChange() throws Exception {
+        profile("a", "--device", "plc=" + site.device());
+        ui("--site", "a");
+        for (String name : List.of("a", "")) {
+            goTo(name, false);
+            Object plan = planned("write", "device", name.isEmpty() ? site.device() : "plc", "name", "Counter",
+                    "values", List.of(name.isEmpty() ? "2" : "1")).get("plan");
+            assertThat(wait(job("/api/send", body("plan", plan)), "end")).containsEntry("code", 0L);
+        }
+        assertThat(Files.readString(dir.resolve("state/audit.jsonl")).lines().toList()).satisfiesExactly(
+                l -> assertThat(l).contains("\"site\":\"a\""), l -> assertThat(l).contains("\"site\":null"));
+    }
+
+    @Test
+    void theMemoryStaysFromOneStartToTheNext() throws Exception {
+        profile("a");
+        ui();
+        assertThat(map(get("/api/info").get("memory"))).containsEntry("theme", null).containsEntry("problem", null);
+        post("/api/memory", body("key", "theme", "value", "dark"));
+        post("/api/memory", body("key", "help", "value", true));
+        post("/api/memory", body("key", "live", "value", "5s"));
+        post("/api/memory", body("device", site.device(), "place", "device/tags"));
+        goTo("a", false);
+        post("/api/memory", body("place", "watch"));
+        for (String wrong : List.of(body("key", "password", "value", "x"), body("key", "theme", "value", "blue"),
+                body("key", "help", "value", "yes"), body("key", "live", "value", 5), body("place", "../../x"))) {
+            assertThat(post("/api/memory", wrong).statusCode()).as(wrong).isEqualTo(400);
+        }
+        stopServer();
+        begin();
+        Map<String, Object> kept = map(get("/api/info").get("memory"));
+        assertThat(kept).containsEntry("theme", "dark").containsEntry("help", true).containsEntry("live", "5s")
+                .containsEntry("lastSite", "a");
+        assertThat(kept.get("recent")).asString().contains("device/tags", site.device(), "site=a");
+        assertThat(get("/api/info")).as("the memory opens no site").containsEntry("chosen", false);
+        String text = Files.readString(dir.resolve("state/ui.json"));
+        assertThat(text).doesNotContain(token, key, "password");
+        post("/api/memory", body("forget", true));
+        assertThat(Files.readString(dir.resolve("state/ui.json"))).contains("dark").doesNotContain(site.device());
+    }
+
+    @Test
+    void quitNamesTheTasksFirst() throws Exception {
+        ui();
+        String job = job("/api/jobs", body("operation", "watch", "arguments", args("device", site.device(), "names",
+                List.of("Counter"))));
+        wait(job, "data");
+        assertThat(json(post("/api/quit", "{}")).get("tasks")).asString().contains("watch");
+        assertThat(code).isNotDone();
+        assertThat(json(post("/api/quit", "{\"stop\":true}"))).containsEntry("stopped", true);
+        assertThat(code.get(30, java.util.concurrent.TimeUnit.SECONDS)).isZero();
+    }
+
+    @Test
+    void theProgramStopsWithoutAPageButNeverDuringATask() throws Exception {
+        assertThat(site.run("ui", "--idle", "9s").code()).isEqualTo(2);
+        assertThat(site.run("ui", "--idle", "31d").code()).isEqualTo(2);
+        extra = List.of("--idle", "10s");
+        begin();
+        Thread.sleep(9_000);
+        assertThat(code).isNotDone();
+        assertThat(code.get(20, java.util.concurrent.TimeUnit.SECONDS)).isZero();
+    }
+
+    @Test
+    void anOpenPageOrATaskIsNoIdleTime() throws Exception {
+        UiServer.Runner slow = new UiServer.Runner() {
+            @Override
+            public int run(UiServer.Run run, Writer out, Writer err) {
+                CompletableFuture<Void> end = new CompletableFuture<>();
+                run.stop().listen(() -> end.complete(null));
+                end.join();
+                return 0;
+            }
+
+            @Override
+            public boolean locked(String name) {
+                return false;
+            }
+
+            @Override
+            public UiServer.Info check(Settings settings) {
+                return new UiServer.Info(null, null, false, null, "1", false, null, false);
+            }
+        };
+        try (UiServer ui = UiServer.start(new InetSocketAddress("127.0.0.1", 0), slow, new Settings("", null, null,
+                null, false), new UiServer.Session(Clock.systemUTC(), line -> { }, () -> { }, dir, List.of(),
+                        () -> { }))) {
+            open(ui.url());
+            Thread.sleep(300);
+            assertThat(ui.idle().toMillis()).isGreaterThan(200);
+            String job = job("/api/jobs", body("operation", "version"));
+            Thread.sleep(300);
+            assertThat(ui.idle().toMillis()).as("a task runs").isLessThan(100);
+            post("/api/stop", body("job", job));
+            wait(job, "end");
+            CompletableFuture<Map<String, Object>> page = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return get("/api/events?after=" + after);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            Thread.sleep(300);
+            assertThat(ui.idle().toMillis()).as("a page waits for events").isLessThan(100);
+            job("/api/jobs", body("operation", "version"));
+            assertThat(page.get(20, java.util.concurrent.TimeUnit.SECONDS)).isNotNull();
+        }
+    }
+
+    @Test
+    void aValueThatIsNotBackStaysUntilThePersonReadsIt() throws Exception {
+        ui();
+        String plan = file("plan.yaml", "steps:\n  - {name: s, device: '" + site.device()
+                + "', write: Counter, value: 9, expect: {tag: Speed, equals: 5, within: 3s}}\n");
+        String job = job("/api/jobs", body("operation", "checkout", "arguments", args("first", plan)));
+        Object question = map(wait(job, "ask").get("question")).get("id");
+        post("/api/answer", body("job", job, "question", question, "yes", true));
+        long end = System.nanoTime() + 5_000_000_000L;
+        while (site.integer("Counter") != 9 && System.nanoTime() < end) {
+            Thread.sleep(10);
+        }
+        // The device goes away while the step waits: the value before cannot go back.
+        site.close();
+        Map<String, Object> done = wait(job, "end");
+        assertThat(map(done.get("result")).get("notRestored")).asString().contains("target=Counter", "before=7");
+        assertThat(get("/api/info").get("attention")).asString().contains("before=7", "checkout", "report.md");
+        assertThat(get("/api/events?after=0").get("attention")).isEqualTo(List.of(job));
+        post("/api/read", body("id", job));
+        assertThat((List<?>) get("/api/info").get("attention")).isEmpty();
     }
 
     @Test
@@ -686,15 +988,15 @@ class UiTest {
 
             @Override
             public UiServer.Info check(Settings settings) {
-                if (settings.site() != null) {
+                if ("x".equals(settings.site())) {
                     throw new IllegalStateException("secret detail");
                 }
-                return new UiServer.Info(null, null, false, null, "1");
+                return new UiServer.Info(null, null, false, null, "1", false, null, false);
             }
         };
         int[] opened = new int[1];
         UiServer.Session session = new UiServer.Session(Clock.systemUTC(), line -> { }, () -> opened[0]++, dir,
-                List.of());
+                List.of(), () -> { });
         assertThatThrownBy(() -> UiServer.start(new InetSocketAddress("192.0.2.1", 0), failing,
                 new Settings(null, null, null, null, false), session))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -703,7 +1005,7 @@ class UiTest {
             open(ui.url());
             assertThat(opened[0]).isEqualTo(1);
             assertThat(run("version")).containsEntry("error", "internal error").containsEntry("code", 1L);
-            HttpResponse<String> r = post("/api/settings", "{\"site\":\"x\"}");
+            HttpResponse<String> r = post("/api/site", "{\"site\":\"x\"}");
             assertThat(r.statusCode()).isEqualTo(500);
             assertThat(r.body()).doesNotContain("secret");
             assertThat(send(keyed("/api/info")).statusCode()).isEqualTo(200);

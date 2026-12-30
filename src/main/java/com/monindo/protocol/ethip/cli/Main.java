@@ -27,6 +27,7 @@ import com.monindo.protocol.ethip.cli.command.PingCommand;
 import com.monindo.protocol.ethip.cli.command.ProgramsCommand;
 import com.monindo.protocol.ethip.cli.command.ReadCommand;
 import com.monindo.protocol.ethip.cli.command.ResetCommand;
+import com.monindo.protocol.ethip.cli.command.RestoreCommand;
 import com.monindo.protocol.ethip.cli.command.ServeCommand;
 import com.monindo.protocol.ethip.cli.command.ServiceCommand;
 import com.monindo.protocol.ethip.cli.command.SimCommand;
@@ -111,6 +112,7 @@ public final class Main {
         cl.addSubcommand(new SurveyCommand(context));
         cl.addSubcommand(new SnapshotCommand(context));
         cl.addSubcommand(new DiffCommand(context));
+        cl.addSubcommand(new RestoreCommand(context));
         cl.addSubcommand(new UndoCommand(context));
         cl.addSubcommand(new CheckoutCommand(context));
         cl.addSubcommand(new ProbeCommand(context));
@@ -132,7 +134,8 @@ public final class Main {
         group(cl, new TagsCommand(), new TagsCommand.ListTags(context), new TagsCommand.Export(context),
                 new TagsCommand.Check(context), new TagsCommand.Diff(context));
         group(cl, new SiteCommand(), new SiteCommand.Add(context), new SiteCommand.ListSites(context),
-                new SiteCommand.Show(context), new SiteCommand.Use(context), new SiteCommand.Remove(context));
+                new SiteCommand.Show(context), new SiteCommand.SetSite(context),
+                new SiteCommand.Use(context), new SiteCommand.Remove(context));
         // An argument never names a file of arguments. Set after the subcommands, for all of them.
         cl.setExpandAtFiles(false);
         cl.setOut(context.outWriter());

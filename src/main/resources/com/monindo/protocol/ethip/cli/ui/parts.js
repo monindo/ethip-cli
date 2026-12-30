@@ -26,8 +26,8 @@ export const outcomeLine = (kind, sentence) => h('p', { class: ['result', kind],
 
 /** The small button of a term: a short note opens on a click and on focus. */
 export const Info = {
-  props: { term: { type: String, required: true } },
-  setup(p) {
+  props: { term: { type: String, required: true }, more: { type: String, default: null } },
+  setup(p, { slots }) {
     const open = ref(false);
     let opened = 0;
     let closed = 0;
@@ -39,8 +39,9 @@ export const Info = {
     return () => {
       const t = terms[p.term];
       return h(C.VMenu, { modelValue: open.value, 'onUpdate:modelValue': set, openOnClick: false, closeOnContentClick: false, location: 'bottom', maxWidth: 340, offset: 4 }, {
-        activator: ({ props }) => h('button', { ...props, type: 'button', class: 'info', 'aria-label': `What is: ${t.title}`, 'aria-expanded': open.value, onFocus: show, onClick: press }, icon('info', 15)),
-        default: () => h('div', { class: 'term-note', role: 'note' }, [h('h3', t.title), ...t.text.map((x, i) => h('p', { key: i }, x)), t.example ? h('p', { class: 'example' }, ['Example: ', h('span', { class: 'mono' }, t.example)]) : null]),
+        activator: ({ props }) => (slots.default ? h('button', { ...props, type: 'button', class: 'term-button', 'aria-expanded': open.value, onFocus: show, onClick: press }, slots.default())
+          : h('button', { ...props, type: 'button', class: 'info', 'aria-label': `What is: ${t.title}`, 'aria-expanded': open.value, onFocus: show, onClick: press }, icon('info', 15))),
+        default: () => h('div', { class: 'term-note', role: 'note' }, [h('h3', t.title), p.more ? h('p', { class: 'strong' }, p.more) : null, ...t.text.map((x, i) => h('p', { key: i }, x)), t.example ? h('p', { class: 'example' }, ['Example: ', h('span', { class: 'mono' }, t.example)]) : null]),
       });
     };
   },
@@ -65,19 +66,20 @@ export function age(at, now) {
 /** An error in place: what happened, then what to do. `operation` is the request that failed. */
 export function failure(result, again, operation) {
   if (/not confirmed\. Nothing was sent\./.test(result.error || '')) {
-    return h('div', { class: 'state-note', role: 'status' }, outcomeLine('quiet', 'Not confirmed. Nothing was sent.'));
+    return h('div', { class: 'state-note', role: 'status' }, outcomeLine('quiet', 'Not sent.'));
   }
   // The help of the command line does not help here.
-  const lines = (result.error || 'The command failed.').split('\n').filter((x) => !x.startsWith("Run 'ethip "));
+  const lines = (result.error || 'The task failed.').split('\n').filter((x) => !x.startsWith("Run 'ethip "));
   const words = lines.join(' ').replace(/^ethip: /, '');
   const a = advice(result, operation);
   return h('div', { class: 'state-note bad', role: 'alert' }, [h('p', { class: 'what' }, [icon('error', 16), h('span', clean(words, 1000))]),
     h('p', { class: 'todo' }, [h('strong', 'What to do: '), a.todo, a.meaning ? ` ${a.meaning}` : '']),
-    again ? h('div', button({ variant: 'outlined', onClick: again }, 'Try again')) : null]);
+    again || a.kind === 'silent' ? h('div', { class: 'form' }, [again ? button({ variant: 'outlined', onClick: again }, 'Try again') : null,
+      a.kind === 'silent' && operation !== 'doctor' ? h('a', { class: 'link', href: '#/checks/setup' }, 'Check the setup') : null]) : null]);
 }
 
 export const blank = (title, text, action) => h('div', { class: 'blank' }, [h('h2', title), h('p', { class: 'muted' }, text), action]);
-export const loading = (text) => h('div', { class: 'blank', role: 'status' }, [h(C.VProgressCircular, { indeterminate: true, size: 28, width: 3, color: 'primary' }), h('p', { class: 'muted' }, text)]);
+export const loading = (text) => h('div', { class: 'blank', role: 'status' }, [h(C.VProgressCircular, { 'aria-hidden': true, role: undefined, indeterminate: true, size: 28, width: 3, color: 'primary' }), h('p', { class: 'muted' }, text)]);
 
 const plain = /^[A-Za-z0-9_@%+=:,./[\]-]+$/;
 /** The words of a command line, for a POSIX shell. */
@@ -233,7 +235,7 @@ export const table = (columns, rows, label) => h('div', { class: 'wide-table', t
 export const head = (title, lead, actions = []) => h('header', { class: 'head' }, [h('div', { class: 'titles' }, [h('h1', title), lead ? h('p', { class: 'lead' }, lead) : null]), h('div', { class: 'head-actions' }, actions)]);
 
 /** The tabs of a view, under its title. Each one is a place of the page. */
-export const places = (view, now, items) => h('nav', { class: 'tabs', 'aria-label': 'Parts of this view' }, items.map(([k, label, count]) => h('a', { key: k, href: `#${view}/${k}`, id: `tab-${k}`, class: now === k && 'on', 'aria-current': now === k ? 'page' : undefined }, [label, count === undefined || count === null ? null : h('span', { class: 'count num' }, count)])));
+export const places = (view, now, items, spec) => h('nav', { class: 'tabs', 'aria-label': 'Parts of this view' }, items.map(([k, label, count]) => h('a', { key: k, href: `#/${[...(view === 'device' ? [view, spec] : [view]), k].map(encodeURIComponent).join('/')}`, id: `tab-${k}`, class: now === k && 'on', 'aria-current': now === k ? 'page' : undefined }, [label, count === undefined || count === null ? null : h('span', { class: 'count num' }, count)])));
 
 /** A pane: one task, with its title, one sentence, its controls and its result. */
 export const pane = (title, lead, children, props = {}) => h('section', { ...props, class: ['pane', props.class] }, [title ? h('h2', title) : null, lead ? h('p', { class: 'lead' }, lead) : null, ...[].concat(children)]);
@@ -310,16 +312,16 @@ const effects = { reads: 'reads only', changes: 'changes the device', asks: 'ask
 
 /** The help of the view and the tab that are open. Fixed parts, in a fixed order. */
 export const HelpPanel = {
-  props: { where: { type: String, required: true }, title: { type: String, default: '' } },
+  props: { where: { type: String, required: true }, title: { type: String, default: '' }, lock: { type: String, default: null } },
   setup(p) {
     return () => {
       const page = pages[p.where] || pages[p.where.split('/')[0]] || { see: '', can: [], know: [], fails: [], terms: [] };
       const asked = help.term && terms[help.term];
       const fails = page.fails.map(([symptom, what, code, error]) => [symptom, advice(code === undefined ? { situation: what } : { code, error }, what).todo]);
-      return h('div', { class: 'help' }, [h('div', { class: 'help-top' }, [h('div', [h('div', { class: 'over' }, 'Help'), h('h2', p.title)]), round('close', 'Close the help', { size: 'small', onClick: () => showHelp(false) })]),
+      return h('div', { class: 'help', 'data-help': p.where }, [h('div', { class: 'help-top' }, [h('div', [h('div', { class: 'over' }, 'Help'), h('h2', p.title)]), round('close', 'Close the help', { size: 'small', onClick: () => showHelp(false) })]),
         asked ? h('section', { class: 'asked' }, [h('h3', asked.title), ...asked.text.map((x, i) => h('p', { key: i }, x)), asked.example ? h('p', { class: 'example' }, ['Example: ', h('span', { class: 'mono' }, asked.example)]) : null]) : null,
-        h('section', [h('h3', 'What you see'), h('p', page.see)]),
-        page.can.length ? h('section', [h('h3', 'What you can do'), h('dl', page.can.flatMap(([action, effect, how]) => [h('dt', [action, h('span', { class: ['effect', effect === 'changes' && 'device'] }, effects[effect])]), h('dd', how)]))]) : null,
+        h('section', [h('h3', 'What you see'), ...[].concat(page.see).map((x, i) => h('p', { key: i }, x))]),
+        page.can.length ? h('section', [h('h3', 'What you can do'), p.lock ? h('p', { class: 'locked' }, mark('lock', `No change from this page: ${clean(p.lock, 300)}.`)) : null, h('dl', page.can.flatMap(([action, effect, how]) => [h('dt', [action, h('span', { class: ['effect', effect === 'changes' && 'device'] }, effects[effect])]), h('dd', how)]))]) : null,
         page.know.length ? h('section', [h('h3', 'Good to know'), h('ul', page.know.map((x, i) => h('li', { key: i }, x)))]) : null,
         fails.length ? h('section', [h('h3', 'When it fails'), h('dl', fails.flatMap(([symptom, todo]) => [h('dt', symptom), h('dd', todo)]))]) : null,
         h('section', [h('h3', 'Keys'), h('dl', { class: 'keys' }, keysOf(p.where).flatMap(([key, what]) => [h('dt', key), h('dd', what)]))]),

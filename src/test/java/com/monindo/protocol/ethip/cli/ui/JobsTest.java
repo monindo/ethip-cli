@@ -31,7 +31,7 @@ class JobsTest {
     }
 
     private static Jobs.Spec spec(boolean change, boolean lines, Duration limit) {
-        return new Jobs.Spec("op", "ethip op", change, false, lines, limit);
+        return new Jobs.Spec("op", "ethip op", change, false, lines, limit, "", null, false);
     }
 
     private static Jobs.Spec read() {
@@ -196,7 +196,8 @@ class JobsTest {
     @Test
     void aPlanDoesNotWaitForALongChange() throws Exception {
         jobs.start(spec(true, false, Duration.ofMinutes(1)), (sink, stop) -> hold());
-        String plan = jobs.start(new Jobs.Spec("op", "ethip op", true, true, false, Duration.ofMinutes(1)),
+        String plan = jobs.start(new Jobs.Spec("op", "ethip op", true, true, false, Duration.ofMinutes(1), "",
+                null, false),
                 (sink, stop) -> Map.of("code", 0)).orElseThrow();
         assertThat(until(plan, "\"end\"")).isNotNull();
     }
@@ -214,6 +215,21 @@ class JobsTest {
         }
         assertThat(Json.write(jobs.list(), false)).contains("\"id\":\"" + report + "\"");
         assertThat(dropped).doesNotContain(report).hasSize(6);
+    }
+
+    @Test
+    void aJobThatFailsWithAnErrorStillEnds() throws Exception {
+        // No stack trace: the thread of the job prints the error when it ends.
+        Error error = new Error("the task has no memory", null, false, false) { };
+        String failed = jobs.start(spec(true, false, Duration.ofMinutes(1)), (sink, stop) -> {
+            throw error;
+        }).orElseThrow();
+        assertThat(until(failed, "\"end\"")).contains("internal error");
+        assertThat(jobs.changing()).isFalse();
+        // The next change is not kept waiting.
+        String next = jobs.start(spec(true, false, Duration.ofMinutes(1)), (sink, stop) -> Map.of("code", 0))
+                .orElseThrow();
+        assertThat(until(next, "\"end\"")).contains("\"code\":0");
     }
 
     @Test

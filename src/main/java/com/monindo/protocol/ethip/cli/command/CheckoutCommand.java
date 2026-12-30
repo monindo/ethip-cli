@@ -1,6 +1,8 @@
 package com.monindo.protocol.ethip.cli.command;
 
+import com.monindo.protocol.ethip.CipException;
 import com.monindo.protocol.ethip.EthipException;
+import com.monindo.protocol.ethip.MalformedMessageException;
 import com.monindo.protocol.ethip.TagName;
 import com.monindo.protocol.ethip.TagValue;
 import com.monindo.protocol.ethip.cli.CliException;
@@ -12,6 +14,7 @@ import com.monindo.protocol.ethip.cli.config.Limits;
 import com.monindo.protocol.ethip.cli.config.SecureFiles;
 import com.monindo.protocol.ethip.cli.config.Yaml;
 import com.monindo.protocol.ethip.cli.output.Table;
+import com.monindo.protocol.ethip.cli.output.Text;
 import com.monindo.protocol.ethip.cli.resolve.Device;
 import com.monindo.protocol.ethip.cli.resolve.Values;
 import com.monindo.protocol.ethip.cli.safety.Change;
@@ -21,8 +24,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.concurrent.CompletionException;
+import java.util.function.Supplier;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -80,6 +86,11 @@ public final class CheckoutCommand extends BaseCommand {
         }
     }
 
+    /** The values that a step wrote and did not put back. */
+    private final List<Object> notRestored = new ArrayList<>();
+    /** The failure of the audit trail that ends the plan, or {@code null}. */
+    private CliException broken;
+
     @Override
     public Integer call() {
         format();
@@ -104,7 +115,8 @@ public final class CheckoutCommand extends BaseCommand {
                 stop.hold();
                 for (Step s : steps) {
                     long begin = System.nanoTime();
-                    Outcome o = stop.requested() ? new Outcome(s.name(), false, true, "not run: stopped", 0)
+                    Outcome o = stop.requested() || broken != null ? new Outcome(s.name(), false, true, "not run: "
+                            + (broken == null ? "stopped" : "the audit trail cannot be written"), 0)
                             : run(gate, stop, s).after((System.nanoTime() - begin) / 1e9);
                     outcomes.add(o);
                     context.progress(o.step(), o.passed() ? "pass" : "FAIL", outcomes.size(), steps.size());
@@ -114,6 +126,11 @@ public final class CheckoutCommand extends BaseCommand {
         long failed = outcomes.stream().filter(o -> !o.passed()).count();
         Table table = new Table("STEP", "RESULT", "DETAIL");
         outcomes.forEach(o -> table.row(o.step(), o.passed() ? "pass" : "FAIL", o.detail()));
+        for (Object n : notRestored) {
+            Map<?, ?> v = (Map<?, ?>) n;
+            context.diagnostic("NOT PUT BACK: " + Text.oneLine(v.get("target") + " on " + v.get("device") + ", value "
+                    + v.get("before") + ": " + v.get("reason")));
+        }
         if (report != null && !dry) {
             report(outcomes, failed);
         }
@@ -123,7 +140,10 @@ public final class CheckoutCommand extends BaseCommand {
         }
         emitTable(map("plan", file.toString(), "passed", outcomes.size() - failed, "failed", failed, "steps",
                 outcomes.stream().map(o -> map("step", o.step(), "passed", o.passed(), "detail", o.detail()))
-                        .toList()), table);
+                        .toList(), "notRestored", notRestored), table);
+        if (broken != null) {
+            throw broken;
+        }
         return failed == 0 ? ExitCode.SUCCESS.code() : ExitCode.PARTIAL.code();
     }
 
@@ -133,8 +153,9 @@ public final class CheckoutCommand extends BaseCommand {
         Object value = s.value().orElseThrow();
         if (read) {
             try {
-                TagValue now = await(context.session().client().logix(s.device().target())
-                        .readTag(new TagName(s.write().orElseThrow()), 1));
+                TagName tag = new TagName(s.write().orElseThrow());
+                var logix = context.session().client().logix(s.device().target());
+                TagValue now = exchange(() -> await(logix.readTag(tag, 1)));
                 var type = Values.typeOf(now);
                 if (type.isPresent()) {
                     before = Values.json(now);
@@ -157,20 +178,39 @@ public final class CheckoutCommand extends BaseCommand {
             }
             TagName tag = new TagName(s.write().get());
             var logix = context.session().client().logix(s.device().target());
-            TagValue before = await(logix.readTag(tag, 1));
+            TagValue before = exchange(() -> await(logix.readTag(tag, 1)));
             var type = Values.typeOf(before).orElseThrow(
                     () -> new CliException(ExitCode.USAGE, s.name() + ": structures are not written"));
             TagValue value = TagValue.of(Values.parse(s.value().orElseThrow(), type));
             // The person confirmed the whole plan; each write has its own audit line.
-            gate.send(new Change(s.device().toString(), "write", tag.value(), Values.json(before),
-                    Values.json(value)), c -> await(logix.writeTag(tag, value)));
+            boolean[] sent = new boolean[1];
+            try {
+                gate.send(new Change(s.device().toString(), "write", tag.value(), Values.json(before),
+                        Values.json(value)), c -> {
+                            exchange(() -> await(logix.writeTag(tag, value)));
+                            sent[0] = true;
+                        });
+            } catch (CliException e) {
+                if (!sent[0]) {
+                    throw e;
+                }
+                // The write is in the device and its audit line is not in the trail: the value goes back first.
+                broken = e;
+            } catch (EthipException e) {
+                // A refusal changes nothing. Without an answer, the device can hold the new value.
+                if (s.restore() && !(e instanceof CipException)) {
+                    lost(s, before, "the write has no answer, so the device can hold the new value");
+                }
+                throw e;
+            }
             try {
                 return s.expect().isPresent() ? check(stop, s, s.expect().get())
                         : new Outcome(s.name(), true, "written " + s.value().get());
             } finally {
                 if (s.restore()) {
-                    gate.send(new Change(s.device().toString(), "write", tag.value(), Values.json(value),
-                            Values.json(before)), c -> await(logix.writeTag(tag, before)));
+                    putBack(gate, s, new Change(s.device().toString(), "write", tag.value(), Values.json(value),
+                            Values.json(before)), () -> exchange(() -> await(logix.writeTag(tag, before))),
+                            before);
                 }
             }
         } catch (EthipException e) {
@@ -178,11 +218,41 @@ public final class CheckoutCommand extends BaseCommand {
         }
     }
 
+    /** The value before goes back also when the audit trail cannot be written: the plan ends after it. */
+    private void putBack(SafetyGate gate, Step s, Change change, Runnable write, TagValue before) {
+        try {
+            if (!gate.restore(change, c -> write.run()) && broken == null) {
+                broken = new CliException(ExitCode.INTERNAL, "the audit trail cannot be written: the plan stopped");
+            }
+        } catch (EthipException e) {
+            lost(s, before, String.valueOf(e.getMessage()));
+            throw e;
+        }
+    }
+
+    /**
+     * One request to the device. An answer that the library cannot use is a failure like the others: it fails its
+     * step, the value of the step goes back or is named, and the plan goes on.
+     */
+    static <T> T exchange(Supplier<T> request) {
+        try {
+            return request.get();
+        } catch (IllegalArgumentException | IllegalStateException | CompletionException e) {
+            throw new MalformedMessageException(ProbeRun.unexpected(e));
+        }
+    }
+
+    private void lost(Step s, TagValue before, String reason) {
+        notRestored.add(map("device", s.device().toString(), "target", s.write().orElseThrow(), "before",
+                Values.json(before), "reason", reason));
+    }
+
     private Outcome check(Stop stop, Step s, Expect e) {
         var logix = context.session().client().logix(s.device().target());
+        TagName tag = new TagName(e.tag());
         long end = System.nanoTime() + e.within().toNanos();
         while (true) {
-            TagValue value = await(logix.readTag(new TagName(e.tag()), 1));
+            TagValue value = exchange(() -> await(logix.readTag(tag, 1)));
             String shown = Values.plain(value);
             if (matches(value, e)) {
                 return new Outcome(s.name(), true, e.tag() + " is " + shown);
@@ -229,7 +299,7 @@ public final class CheckoutCommand extends BaseCommand {
     }
 
     private static String cell(String text) {
-        return com.monindo.protocol.ethip.cli.output.Text.oneLine(text).replace("|", "\\|");
+        return Text.oneLine(text).replace("|", "\\|");
     }
 
     private List<Step> plan() {

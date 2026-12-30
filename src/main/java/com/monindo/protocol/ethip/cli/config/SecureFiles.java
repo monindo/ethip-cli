@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
@@ -26,6 +27,8 @@ public final class SecureFiles {
 
     private static final Set<PosixFilePermission> DIR = PosixFilePermissions.fromString("rwx------");
     private static final Set<PosixFilePermission> FILE = PosixFilePermissions.fromString("rw-------");
+    /** A lock of a file is for the process: its threads wait here. */
+    private static final Object LOCKING = new Object();
 
     private SecureFiles() {
     }
@@ -101,6 +104,35 @@ public final class SecureFiles {
             }
         } finally {
             Files.deleteIfExists(tmp);
+        }
+    }
+
+    /** Work on a file that one program at a time does. */
+    @FunctionalInterface
+    public interface Exclusive {
+        /** Does the work. */
+        boolean run() throws IOException;
+    }
+
+    /**
+     * Does a work while no other program and no other thread does one with the same lock file.
+     *
+     * @param lock the lock file, made with mode 0600; it stays
+     * @param work the work
+     * @return what the work gives
+     * @throws IOException if the lock file cannot be made, or the work fails
+     */
+    public static boolean exclusive(Path lock, Exclusive work) throws IOException {
+        Path abs = lock.toAbsolutePath();
+        Path dir = abs.getParent();
+        if (dir != null) {
+            directories(dir);
+        }
+        synchronized (LOCKING) {
+            try (FileChannel ch = FileChannel.open(abs, Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE),
+                    fileAttributes(abs)); FileLock held = ch.lock()) {
+                return held.isValid() && work.run();
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 // Two checks of how the command works with this device: one that only reads, one that writes and puts back.
 import { Command, button, chip, clean, failure, filled, flag, fold, info, many, mark, options, outcomeLine, pane, pick, round, table, tabs, text } from '/parts.js';
-import { args, slotWords, state } from '/state.js';
-import { downloads, locked, notes, progress, running, source, start, track, useRun } from '/work.js';
+import { args, state } from '/state.js';
+import { downloads, locked, marks, notes, progress, running, source, start, track, useRun } from '/work.js';
 const { h, reactive } = window.Vue;
 
 const verdicts = { pass: ['ok', 'pass'], variant: ['quiet', 'variant'], fail: ['error', 'fail'], 'not-applicable': ['quiet', 'not applicable'], 'no-answer': ['error', 'no answer'] };
@@ -42,7 +42,7 @@ export default {
       return pane('Result', null, [outcomeLine(bad ? 'error' : 'ok', bad ? `${bad} of ${r.checks.length} checks need a look.` : `${r.checks.length} checks ran, none failed.`),
         table(['Check', 'Verdict', 'Requests', 'Detail'], [...r.checks.map((c) => [c.name, verdict(c.outcome), c.requests, c.detail]), ...r.notRun.map((x) => [x.name, chip('quiet', 'not run'), 0, x.reason])], 'Checks'),
         notes(t.notes.filter((x) => !x.startsWith('> ') && x !== 'It holds the address, the names and the values of the device.')), downloads(t, `${name}.zip`),
-        h('p', { class: 'hint' }, 'The report holds the address, the names and the values of the device. The page sends it to nobody.')], { class: 'flush-table' });
+        h('p', { class: 'hint' }, 'The report holds the address, the names and the values of the device. The page sends it to nobody.')], { class: 'flush-table', ...marks(t) });
     };
     const reading = () => [pane(['Device check', info('deviceCheck')], 'Reads the device in many ways and gives a verdict for each one. It changes no value. It opens connections for a short time, also in a read-only session. Use a device on a test bench.', [originator(),
       h('div', { class: 'form top pair' }, [many(read, 'tags', 'Tag to read', { id: 'probe-tag', hint: 'Only when the device gives no tag list. Example: Counter' }), many(read, 'pccc', 'Data file address', { hint: 'For an SLC 500, a MicroLogix or a PLC-5. Example: N7:0', term: 'dataFile' })]),
@@ -62,6 +62,6 @@ export default {
         flag(write, 'reset', 'Restart the device at the end', { id: 'pw-reset' }), write.reset ? h('p', mark('warning', 'The device and the process that it controls stop for some time.')) : null], 'More options: data files, outputs, restart'),
       h('div', { class: 'form' }, [button({ id: 'probe-write', variant: 'outlined', disabled: running(probeWrite) || !something(), onClick: () => start(probeWrite, writeCall()) }, 'Run the write check…'), something() ? null : h('span', { class: 'hint' }, 'Name at least one value to write.')])]), report(probeWrite, 'write-check')];
     return () => [tabs(form, 'part', [['read', 'Device check, reads only'], ['write', 'Write check, changes values']]), ...(form.part === 'read' ? reading() : writing()),
-      h(Command, { words: form.part === 'read' ? ['probe', ...options(readCall(), readFlags), ...slotWords(spec), spec] : ['probe-write', ...options(writeCall(), writeFlags), ...slotWords(spec), spec] })];
+      h(Command, { words: form.part === 'read' ? ['probe', ...options(readCall(), readFlags), spec] : ['probe-write', ...options(writeCall(), writeFlags), spec] })];
   },
 };

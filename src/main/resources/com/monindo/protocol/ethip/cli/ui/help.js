@@ -1,16 +1,17 @@
 // The help of the page, in one file: the terms, the text of the help panel for each view and tab, and the advice for
 // an error. No view writes its own help text. The texts are fixed: nothing of a device comes in here.
+import { memory } from '/api.js';
 const { reactive } = window.Vue;
 
-const saved = window.localStorage.getItem('ethip-ui-help');
-
 /** Whether the help panel is open, and the term that the person asked for. */
-export const help = reactive({ open: saved === 'open', term: null });
+export const help = reactive({ open: false, term: null });
 
 export function showHelp(open, term = null) {
+  if (help.open !== open) {
+    memory({ key: 'help', value: open });
+  }
   help.open = open;
   help.term = term;
-  window.localStorage.setItem('ethip-ui-help', open ? 'open' : 'closed');
 }
 
 /** The terms: a title, a short text, and an example when one helps. */
@@ -25,7 +26,7 @@ export const terms = {
   alias: { title: 'Device name', text: ['A site profile gives names to the addresses of a site. Use the name in place of the address.'], example: 'line1' },
   tag: { title: 'Tag', text: ['A named variable of a Logix controller. A controller tag has a plain name. A tag of a program starts with "Program:" and the name of the program.',
     'One element of an array has its number in brackets. One member of a structure has its name after a point.'], example: 'Counter, Program:Main.Speed, Recipe[3], Pump.Speed' },
-  live: { title: 'Live', text: ['With Live on, the page reads the values on the screen every second and marks each change. Without it, the page reads each value one time; after 30 seconds the value is marked old.'] },
+  live: { title: 'Live', text: ['With Live on, the page reads the values on the screen again and again and marks each change. You choose the interval, and the page remembers it. Without it, the page reads each value one time; after 30 seconds the value is marked old.'] },
   structure: { title: 'Structure', text: ['A tag that groups members under one name. Open it to read the value of each member. To change one member, select it: the page writes it by its full name.'] },
   type: { title: 'Data type', text: ['BOOL is 0 or 1. SINT, INT, DINT and LINT are whole numbers of 8, 16, 32 and 64 bits; with a U in front they have no sign. REAL and LREAL are numbers with a fraction.',
     'The page takes the type of the device. Give another type only when the device does not tell it.'] },
@@ -50,6 +51,7 @@ export const terms = {
   tagList: { title: 'Tag list', text: ['A CSV file with the columns name, type and count, or a JSON file. It names the tags of a controller, without values.'] },
   record: { title: 'Record of changes', text: ['Each change that this computer sends adds one line to a file of your user: the time, the device, the target, the value before and the value sent. If the line cannot be written, nothing is sent.'] },
   session: { title: 'Session', text: ['One run of the command. All changes that this page sends until the command stops are one session. Undo works on one session.'] },
+  restore: { title: 'Write a snapshot back', text: ['Writes the values of a snapshot to the device that it came from, for the tags that you select. A snapshot also holds counters and values of the process, so there is no button for all of them. The program of the controller can overwrite a value.'] },
   undo: { title: 'Undo', text: ['Writes back the values before the changes of one session. It shows every write first and asks.',
     'It leaves a value that changed after the session, a reset, a service, a string of a data file and a change that failed. It lists what it leaves, with the reason.'] },
   checkoutPlan: { title: 'Checkout plan', text: ['A YAML file with steps. A step reads a tag and compares it with the value that you expect. A step can also write a tag, check the effect and write the value before back.'] },
@@ -61,8 +63,9 @@ export const terms = {
   serveConfiguration: { title: 'Serve configuration', text: ['A YAML file that describes a device: its identity, its address, its tags and assemblies, where each value comes from, and who may write.',
     'A configuration can start programs of this computer. For this reason the page runs only the files that were named when the command started.'] },
   metrics: { title: 'Metrics address', text: ['An address of this computer where the device gives its counters as text for a monitoring system. The metrics have no authentication: name the clients that may read them.'], example: '127.0.0.1:9100' },
-  siteProfile: { title: 'Site profile', text: ['A file of your user with the settings of one site: the broadcast address, the originator identity, the timeout and the names of the devices.'] },
-  lock: { title: 'Read-only lock', text: ['With the lock, the command refuses every change of a device. The lock comes from the start of the command or from the site profile. The page can never remove it.'] },
+  siteProfile: { title: 'Site profile', text: ['A file of your user with the settings of one site: the broadcast address, the originator identity, the timeout and the names of the devices. The command line and the page use the same file.'] },
+  lock: { title: 'Read-only lock', text: ['With the lock, the command refuses every change of a device. A lock from the start of the program is for every site. A lock in a site profile is for that site. The page can never remove it.'] },
+  asks: { title: 'Changes ask first', text: ['The page can change a device. Each change shows the value now and the new value, and the page sends it only after you press "Send". No answer means no.'] },
   timeout: { title: 'Timeout', text: ['The time to wait for an answer of a device, from 100ms to 60s. Give a longer time for a slow link.'], example: '5s' },
   anomaly: { title: 'Protocol anomaly report', text: ['One line that describes an answer of a device that does not follow the protocol. It holds no address, tag name or value. It names the product and its revision.'] },
   mcp: { title: 'MCP', text: ['The Model Context Protocol lets an AI agent use the command as a set of tools. The agent starts the command itself. It can read; it can write only the tags that the site profile lists.'] },
@@ -99,6 +102,7 @@ const refused = {
   reset: 'The device does not allow this reset type, or it refuses a reset in its present mode.',
   chassis: 'A device without a backplane has no slots.',
   network: 'This device does not give its network settings.',
+  restore: 'The device can have another program now, or it is not the device of the snapshot. Take a new snapshot and compare again.',
   undo: 'Read each line: a device can refuse a value that it accepted before.',
 };
 // What to do in a situation that is not the failure of one request.
@@ -109,13 +113,15 @@ const cases = {
   'no-data': 'A firewall of this computer stops the datagrams of the device (UDP port 2222).',
   'not-run': 'The checks of connections and of data files need your originator identity. Give it and run the check again.',
   'not-restored': 'Write the value back yourself now: the page shows the target and the value before.',
+  'not-in-site': 'The address of the page or a bookmark names a device of another site. Change the site, or press "Open it" to read it here.',
+  'site-tasks': 'A task still works on a device of the open site. Press "Stop them and change", or wait for its end.',
   'step-failed': 'The report gives the value that was read and the value that the plan expects. The other steps still run.',
   'not-compared': 'One of the two sides has no tag list: the device is not a Logix controller. The identities are still compared.',
   'port-in-use': 'Another program uses the port. Give another port after the address, for example 127.0.0.1:44819.',
   'no-configuration': 'Stop the command and start it again with the file: ethip ui --serve-config FILE.',
   'undo-left': 'The page lists each change that it left, with the reason. Write those values by hand if you still want them.',
   'no-agent': 'Choose the agent in the list "Agent".',
-  'one-silent': 'The survey goes on with the others and marks this one. Check its address and its power.',
+  'one-silent': 'The report goes on with the others and marks this one. Check its address and its power.',
   'watch-stops': 'One name that the device does not have stops the watch of this device. Remove the name and run again.',
 };
 const silent = {
@@ -141,10 +147,13 @@ export function advice(result, operation) {
   const found = /general status 0x([0-9a-f]{1,2})/i.exec(text);
   const status = found ? parseInt(found[1], 16) : null;
   const meaning = status !== null && statuses[status] ? `Status 0x${status.toString(16).toUpperCase().padStart(2, '0')}: ${statuses[status]}.` : null;
-  if (/a job runs/.test(text)) {
+  if (/changed in another tab|site changes now|choose a site first/.test(text)) {
+    return { kind: 'busy', todo: 'Look at the site in the bar, then do it again.' };
+  }
+  if (/a (job|task) runs/.test(text)) {
     return { kind: 'busy', todo: 'A task of this page still runs. Stop it in Activity, or wait for its end, then try again.' };
   }
-  if (/No answer from the ethip command|connection to the ethip command/.test(text)) {
+  if (/onnection to the program/.test(text)) {
     return { kind: 'lost', todo: 'The command has stopped. Start "ethip ui" again in a terminal and open its new address.' };
   }
   if (code === 5) {
@@ -176,23 +185,30 @@ const A = 'asks';
  * action, whether it reads or changes, and how), `know` (good to know) and `fails` (when it fails).
  */
 export const pages = {
+  sites: {
+    see: ['The sites that you saved on this computer, the last ones first.', 'The page sends nothing to a device before you choose.'],
+    can: [['Open a site', L, 'Press its name. The page then has its settings and the names of its devices. No device is read before you open one.'], ['Add a site', L, 'Writes a new site profile, a file of this computer.'], ['Work without a site', L, 'You then open devices by their addresses.'], ['Open this site at each start', L, 'The page and the terminal then use this site by themselves. "Ask at each start" removes that.']],
+    know: ['Two customers can use the same addresses. The choice of the site at the start keeps the requests of one away from the other.', 'The lock of a read-only site is only for that site.'],
+    fails: [['A site says "cannot be read"', 'site-add', 2]],
+    terms: ['siteProfile', 'lock'],
+  },
   'site/devices': {
-    see: 'The devices that the page knows: those that answered "Find devices", those that you opened by address, and the names of the site profile. A device stays in the list until the command stops.',
+    see: ['The devices that the page knows: those that answered "Find devices", those that you opened by address, and the names of the site profile.', 'A device stays in the list until you change the site or close the tab.'],
     can: [['Find devices', R, 'Sends one request to the broadcast address and lists each device that answers.'], ['Open a device', R, 'Type its address or its name and press Open. The page reads its identity and its health.'],
       ['Open a module in a chassis', R, 'Under "More options", give the slot. The request goes through the communication module to that slot.']],
-    know: ['The page never guesses a network: it asks for the broadcast address once.', 'A controller in a chassis is behind its communication module. Open the module first, read its modules in Overview, then open the controller from there.', 'EtherNet/IP has no authentication. Every computer of the network can read these devices, and change them.'],
-    fails: [['No device answers', 'discover', 3], ['A device is missing from the list', 'missing-device'], ['A device that you open does not answer', 'identify', 3]],
+    know: ['To find these devices at the next start, press "Save as a site…", or "Add to the site…" under More of a device.', 'The page never guesses a network: it asks for the broadcast address once.', 'A controller in a chassis is behind its communication module. Open the module first, read its modules in Overview, then open the controller from there.', 'EtherNet/IP has no authentication. Every computer of the network can read these devices, and change them.'],
+    fails: [['No device answers', 'discover', 3], ['A device is missing from the list', 'missing-device'], ['A device that you open does not answer', 'identify', 3], ['The page says that the site does not know a device', 'not-in-site'], ['The site does not change', 'site-tasks']],
     terms: ['broadcast', 'slot', 'route', 'alias'],
   },
-  'site/survey': {
-    see: 'One task that reads many devices: the identity, the network settings and the tags of each one.',
+  'site/report': {
+    see: ['One task that reads many devices: the identity, the network settings and the tags of each one.'],
     can: [['Run', R, 'Choose the devices and press Run. Each device gives a snapshot file.'], ['Save the snapshots', L, 'Save one file or all in one archive. They are the input of Compare.']],
     know: ['A device without Logix tags gives its identity only. Compare then compares the identity only.', 'A snapshot holds values of the site. Keep it as you keep the project files.'],
     fails: [['One device does not answer', 'one-silent']],
-    terms: ['snapshot'],
+    terms: ['snapshot', 'restore'],
   },
   'device/overview': {
-    see: 'What the device is and how it is: its identity, the findings of the health check, its network settings and, for a chassis, its modules.',
+    see: ['What the device is and how it is: its identity, the findings of the health check, its network settings and, for a chassis, its modules.'],
     can: [['Read again', R, 'Reads the identity, the health and the network settings again.'], ['Response time', R, 'Sends some requests and gives the shortest and the longest time.'], ['Modules of the chassis', R, 'Asks each slot of the chassis for its identity. Open a module to work with it.'],
       ['Restart the device', W, 'Asks the device to restart. The process that it controls stops. Nothing can take this back.']],
     know: ['The health check reads the status word, the link and the network settings. A finding marked "info" is no problem.', 'Many devices do not give all network attributes. "cannot be read" then means only that the device does not have this value.', 'Reset type 0 restarts the device. Types 1 and 2 also put the factory defaults back: the configuration is lost.'],
@@ -200,22 +216,22 @@ export const pages = {
     terms: ['slot', 'status'],
   },
   'device/tags': {
-    see: 'The tags of a Logix controller: the controller tags first, then one group for each program. The value of each tag on the screen is read one time; Live reads it every second.',
-    can: [['Live', R, 'Turn Live on. Select a tag to see the trend of its recent readings.'], ['Open a structure or an array', R, 'Press the arrow before the name. An array gives 10 elements at a time.'], ['Write…', W, 'Select the tag, type the new value and press "Write…". The page shows the value now and the new value, then asks. Undo in Changes writes the value before back.'],
+    see: ['The tags of a Logix controller: the controller tags first, then one group for each program.', 'The value of each tag on the screen is read one time; Live reads it again and again.'],
+    can: [['Live', R, 'Turn Live on, and choose the interval beside it. Select a tag to see the trend of its recent readings.'], ['Open a structure or an array', R, 'Press the arrow before the name. An array gives 10 elements at a time.'], ['Write…', W, 'Select the tag, type the new value and press "Write…". The page shows the value now and the new value, then asks. Undo in Changes writes the value before back.'],
       ['Watch', R, 'Press Watch: the tag goes to the Watch view, which keeps the trend while you work elsewhere.']],
     know: ['The program of the controller can overwrite a value at its next scan. A write that seems to have no effect is often this.', 'You have 5 minutes to confirm a write. If the value in the device changes before you confirm, nothing is sent.', 'For a name that is not in the list, use "Read another name".'],
     fails: [['The device gives no tag list', 'tags', 4], ['A value says "not read"', 'not-read'], ['The device refuses a write', 'write', 4], ['A write has no effect', 'no-effect']],
     terms: ['tag', 'live', 'structure', 'type', 'elements'],
   },
   'device/files': {
-    see: 'The data files of an SLC 500, a MicroLogix or a PLC-5. You name the addresses to read; the controller gives no list of them.',
-    can: [['Read addresses', R, 'Type an address, press Add, then Run. Several addresses are read in one task.'], ['Write…', W, 'Select a row of the result, type the values and press "Write…". The page shows the value now and the new value, then asks.']],
+    see: ['The data files of an SLC 500, a MicroLogix or a PLC-5.', 'You name the addresses to read; the controller gives no list of them.'],
+    can: [['Live', R, 'Reads the addresses of the result again and again.'], ['Read addresses', R, 'Type an address, press Add, then Run. Several addresses are read in one task.'], ['Write…', W, 'Select a row of the result, type the values and press "Write…". The page shows the value now and the new value, then asks.']],
     know: ['The requests carry your originator identity. The page asks for it once.', 'Timer, counter, control and status files are not read.', 'Undo cannot write back a string of a data file.'],
     fails: [['The device refuses a read', 'pccc-read', 4], ['The device refuses a write', 'pccc-write', 4]],
     terms: ['dataFile', 'originator', 'elements'],
   },
   'device/objects': {
-    see: 'The objects of the device, as raw data: the attributes of an object, the data of an assembly, and one service of your choice. Use it when the device has no tags, or to see what a tag does not show.',
+    see: ['The objects of the device, as raw data: the attributes of an object, the data of an assembly, and one service of your choice.', 'Use it when the device has no tags, or to see what a tag does not show.'],
     can: [['Read an attribute', R, 'Choose an object in the list, or type a class, an instance and an attribute. Without an attribute, the page reads all of them.'], ['Set…', W, 'Give a typed value, or octets. The page shows the change and asks. Undo in Changes writes the data before back.'],
       ['Send a service', W, 'For a service that the page does not know, it asks for the name of the device, because the service can change it.']],
     know: ['The octets are shown as the device sent them. Select an octet to see its bits and the numbers that start there.', 'The numbers of the classes, instances and attributes are in the documentation of the device or in its EDS file.', 'Undo cannot take a service back.'],
@@ -223,7 +239,7 @@ export const pages = {
     terms: ['path', 'assembly', 'status'],
   },
   'device/io': {
-    see: 'One I/O connection to the device, as a scanner opens it: the data that the device sends, as octets, and the state of the connection.',
+    see: ['One I/O connection to the device, as a scanner opens it: the data that the device sends, as octets, and the state of the connection.'],
     can: [['Receive the inputs', A, 'Input only: uses one connection of the device and changes no output.'], ['Join the connection of another scanner', A, 'Listen only: receives the same data as the owner. It can disturb the owner when it closes.'],
       ['Drive the outputs', W, 'Owner: sends the output data. In run mode, the device applies it: equipment can move. Nothing can take this back.']],
     know: ['The connection points and the sizes come from the documentation of the device or from its EDS file. The device refuses a connection when one of them is wrong.', 'The connection closes at the end of the duration, or when you press Stop. The device then goes to its safe state.', 'Every I/O connection asks for a confirmation, also with input only, because it uses a connection of the device.'],
@@ -231,21 +247,28 @@ export const pages = {
     terms: ['point', 'heartbeat', 'configuration', 'interval', 'inputOnly', 'listenOnly', 'owner', 'originator'],
   },
   watch: {
-    see: 'A list of values of one or more devices, read at a fixed interval. Each value has the trend of its recent readings. The watch goes on while you use other views.',
+    see: ['A list of values of one or more devices, read at a fixed interval.', 'Each value has the trend of its recent readings.', 'The watch goes on while you use other views.'],
     can: [['Add a value', R, 'Choose the device and type a tag, a data file address or an object path. In Tags, the button Watch adds the selected tag.'], ['Run, then Stop', R, 'Run starts one task for each device. Stop ends them; the readings stay.'], ['Save CSV', L, 'Save CSV gives every reading that the page keeps, with its time.']],
     know: ['The command reports a value when it changes. A flat trend means that the value did not change.', 'The page keeps the last 7,200 readings of each value.', 'Without a limit, a watch stops after 12 hours.'],
     fails: [['A device stops with an error', 'watch-stops'], ['A device does not answer', 'watch', 3]],
     terms: ['tag', 'dataFile', 'path'],
   },
-  checkout: {
-    see: 'A checkout plan: steps that read tags and compare them with the values that you expect, and steps that write a tag and check the effect.',
+  'checks/setup': {
+    see: ['One check of this computer: the directories of the command, the site profile, and the way to the network.'],
+    can: [['Run', R, 'It sends nothing to a device. Each line that needs a look says what is wrong.']],
+    know: ['Run it when no device answers.', 'The broadcast address and the originator identity come from the site, or from Settings.'],
+    fails: [],
+    terms: ['broadcast', 'originator', 'siteProfile'],
+  },
+  'checks/plan': {
+    see: ['A checkout plan: steps that read tags and compare them with the values that you expect, and steps that write a tag and check the effect.'],
     can: [['Run the plan…', W, 'Upload the plan and press "Run the plan…". The page reads every value that the plan writes, shows all writes in one list and asks one time.'], ['Save the report', L, 'The report as text, and a JUnit file for a build server.']],
-    know: ['A write can move equipment. Tell the operator before you run a plan.', 'A step with "restore" writes the value before back. If the run stops before that, use Undo in Changes.', 'A plan names devices by address or by the names of the site profile.'],
+    know: ['A write can move equipment. Tell the operator before you run a plan.', 'A step with "restore" writes the value before back. If the run stops before that, use Undo in Changes. A value that did not go back shows at the top of each view.', 'A plan names devices by address or by the names of the site profile.'],
     fails: [['A step fails', 'step-failed'], ['A device of the plan does not answer', 'read', 3]],
     terms: ['checkoutPlan', 'undo', 'alias'],
   },
   'device/checks': {
-    see: 'Two checks of how the command works with this device. The device check reads it in many ways. The write check changes the values that you name for a moment and puts them back. Each one gives a verdict for each way, and a report.',
+    see: ['Two checks of how the command works with this device.', 'The device check reads it in many ways.', 'The write check changes the values that you name for a moment and puts them back.', 'Each one gives a verdict for each way, and a report.'],
     can: [['Run the device check', R, 'It changes no value and no configuration. It opens connections for a short time and closes them.'], ['Add what the device needs', R, 'Name some tags when the device gives no tag list, data file addresses for an SLC 500, a MicroLogix or a PLC-5, and I/O connections to receive data for 3 seconds.'],
       ['Run the write check…', W, 'Name the data, then press "Run the write check…". The page lists every write, also those that put the values back, and asks for the name of the device.'], ['Save the report', L, 'The report holds the address, the names and the values of the device. The page sends it to nobody.']],
     know: ['Use a device on a test bench, not an installation in production.', 'The device check also works in a read-only session, except a listen-only connection: that one asks first.', '"variant" means that the device answers in another way that is also correct. "not applicable" means that the device does not have this function.',
@@ -254,70 +277,70 @@ export const pages = {
     terms: ['deviceCheck', 'writeCheck', 'originator', 'point', 'listenOnly', 'owner'],
   },
   'compare/snapshots': {
-    see: 'Snapshots of devices, and the differences between two of them or between one and the device now.',
-    can: [['Take a snapshot', R, 'Reads the identity and the tag values of the device and gives a file.'], ['Compare', R, 'Choose the first file, then a second file or a device. The result lists each tag that was added, removed or changed.'], ['Save JSON', L, 'As a JSON file.']],
+    see: ['Snapshots of devices, and the differences between two of them or between one and the device now.'],
+    can: [['Take a snapshot', R, 'Reads the identity and the tag values of the device and gives a file.'], ['Compare', R, 'Choose the first file, then a second file or a device. The result lists each tag that was added, removed or changed.'], ['Write back…', W, 'After a comparison with the device, select the values that you want back. The page shows each change, then asks. Undo in Changes takes them back.'], ['Save JSON', L, 'As a JSON file.']],
     know: ['Take a snapshot before you change values on a site. It is the answer to "what was it before?".', 'Arrays are listed without values, so a change inside an array is not found.', 'A file that the page made in this session is in the list of each file field.'],
     fails: [['"The tags were not compared"', 'not-compared'], ['The device does not answer', 'identify', 3]],
     terms: ['snapshot'],
   },
   'compare/lists': {
-    see: 'Tag lists: the names and the types of the tags of a controller, without values.',
+    see: ['Tag lists: the names and the types of the tags of a controller, without values.'],
     can: [['Export the tag list of a device', R, 'As CSV or JSON.'], ['Check a tag list', L, 'Finds lines that are not valid, before you use the file.'], ['Compare', R, 'Two files, or a file with the device now: the tags that were added or removed, and those whose type changed.']],
     know: ['A tag list is also the input of Simulate: the simulated device has these tags.', 'Compare a list with the device after a download of the program, to see whether a tag that your software uses is gone.'],
     fails: [['The device gives no tag list', 'tags', 4]],
     terms: ['tagList'],
   },
   'simulate/sim': {
-    see: 'A simulated device that this computer runs: it has the tags of a tag list, or the tags and the values of a snapshot. Use it to test a client without a controller.',
+    see: ['A simulated device that this computer runs: it has the tags of a tag list, or the tags and the values of a snapshot.', 'Use it to test a client without a controller.'],
     can: [['Start', L, 'Upload a tag list or a snapshot, give an address of this computer and press Start.'], ['Open this device', R, 'When it listens, "Open this device" opens it in the page like any other device.'], ['Allow writes', L, 'Under "More options", name the clients that may write.']],
     know: ['Never start a simulated device on the network of a real site.', 'With a tag list, each value starts at 0. Structure tags and program tags are not simulated.', 'With 127.0.0.1, only programs of this computer can connect.'],
     fails: [['The device does not start', 'port-in-use']],
     terms: ['listenAddress', 'allowWrite', 'tagList', 'snapshot', 'originator'],
   },
   'simulate/serve': {
-    see: 'A device that this computer runs from a configuration file: its values come from programs, files or generators that the file names.',
+    see: ['A device that this computer runs from a configuration file: its values come from programs, files or generators that the file names.'],
     can: [['Check the file', L, 'Reads the file and tries each source one time. It starts no device.'], ['Start', L, 'It listens on the address of the file until you stop it.']],
     know: ['A configuration can start programs. For this reason the page runs only the files that were named when the command started.', 'The file says who may write. Without that, the device refuses every write.'],
     fails: [['No configuration is in the list', 'no-configuration'], ['The device does not start', 'port-in-use']],
     terms: ['serveConfiguration', 'metrics', 'allowWrite'],
   },
   changes: {
-    see: 'Every change that this computer sent to a device, the newest first, in groups of one session: the value before, the value sent and the result.',
-    can: [['Undo…', W, 'Press "Undo…" on the session. The page reads the values now, shows every write and asks.'], ['More options', L, 'Choose how many lines to read.']],
+    see: ['Every change that this computer sent to a device, the newest first, in groups of one session: the value before, the value sent and the result.'],
+    can: [['Device', L, 'Shows the changes of one device only.'], ['Undo…', W, 'Press "Undo…" on the session. The page reads the values now, shows every write and asks.'], ['More options', L, 'Choose how many lines to read.']],
     know: ['Undo leaves a value that changed after the session: someone else set it.', 'Undo cannot take back a reset, a service or a string of a data file.', 'The record is a file of your user on this computer. Changes that another computer sent are not in it.'],
     fails: [['Undo leaves some changes', 'undo-left'], ['A device refuses a value', 'undo', 4]],
     terms: ['record', 'session', 'undo'],
   },
   'settings/session': {
-    see: 'The settings that the page uses until the command stops. They change no file.',
-    can: [['Use these settings', L, 'Type the value and press "Use these settings". No task may run at that moment.'], ['Check this computer', L, 'Tests the directories, the site profile and the way to the network.']],
-    know: ['To keep settings for the next time, save them in a site profile.', 'The page cannot remove a read-only lock.'],
-    fails: [['"A task still runs"', 'settings', 0, 'a job runs']],
+    see: ['The settings of this session, and under each one where its value comes from: the start of the program, the profile of the site, or this session.', 'What the page remembers from one start to the next, and in which file.'],
+    can: [['Use these settings', L, 'They apply until the program stops or the site changes. No task may run at that moment.'], ['Save to the site', L, 'Writes the settings of the session into the profile of the open site.'], ['Use the profile again', L, 'Forgets the settings of the session.'], ['Forget the last sites and devices', L, 'Empties the list. The theme, the help panel and the interval of Live stay.']],
+    know: ['Nothing goes into a site profile without a button.', 'The memory names sites and addresses, but never a password, a key or a value of a device.', 'The page cannot remove a read-only lock.'],
+    fails: [['"A task runs: stop it first"', 'settings', 0, 'a task runs']],
     terms: ['broadcast', 'originator', 'timeout', 'anomaly', 'siteProfile', 'lock'],
   },
   'settings/profiles': {
-    see: 'The site profiles of your user: one file for each site, with its settings and the names of its devices.',
-    can: [['Add or change a profile', L, 'It writes a file of your user. No device changes.'], ['Make a profile the default', L, 'The command then uses it when you name no other.'], ['Remove a profile', L, 'Deletes its file.']],
-    know: ['A profile with the read-only lock protects a site: every change for it is refused.', 'With device names, you type "line1" in place of an address, in the page and in a terminal.'],
+    see: ['The site profiles of your user: one file for each site, with its settings and the names of its devices.'],
+    can: [['Add a site', L, 'Writes a new file, and opens the site.'], ['Change', L, 'Writes only what you changed. The rest of the file stays, also the list of the tags that an agent may write.'], ['Open this site at each start', L, 'The command line then uses it too, when you name no other site.'], ['Remove…', L, 'Deletes its file.']],
+    know: ['The page does not change a read-only profile. Use "ethip site set" in a terminal.', 'With device names, you type "line1" in place of an address, in the page and in a terminal.'],
     fails: [['A profile is not saved', 'site-add', 2]],
     terms: ['siteProfile', 'alias', 'lock', 'broadcast', 'originator'],
   },
   'settings/agents': {
-    see: 'What an AI agent needs to use the command: the skills, and the text that connects the agent to the command.',
+    see: ['What an AI agent needs to use the command: the skills, and the text that connects the agent to the command.'],
     can: [['Install, update or remove the skills', L, 'The page lists the files first, then asks. It writes into the directory of the agent.'], ['Connect an agent', L, 'Copy the text into the configuration of the agent. The agent starts the command itself.']],
     know: ['An agent can read. It can write only the tags that the site profile lists, and a person can confirm each write.', 'An agent cannot run a write check.'],
     fails: [['"No agent is in use here"', 'no-agent']],
     terms: ['mcp', 'skills', 'siteProfile'],
   },
   'settings/terminal': {
-    see: 'What helps in a terminal: the completion of the shell, and the reference of every command, option and limit.',
+    see: ['What helps in a terminal: the completion of the shell, and the reference of every command, option and limit.'],
     can: [['Save the completion script', L, 'For bash, zsh, fish or PowerShell.'], ['Read the reference', L, 'Filter by a word. "Save as Markdown" gives the whole page.']],
     know: ['Each view of the page has a folded line "Command line" with the same action for a terminal.'],
     fails: [],
     terms: [],
   },
   'settings/about': {
-    see: 'The versions, the licence and the third-party software of the page.',
+    see: ['The versions, the licence and the third-party software of the page.'],
     can: [],
     know: [],
     fails: [],

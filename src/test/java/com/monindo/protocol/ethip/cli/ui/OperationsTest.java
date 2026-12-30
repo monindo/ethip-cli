@@ -51,11 +51,11 @@ class OperationsTest {
         Function<Operations.Mode, List<String>> of = m -> Operations.ALL.stream().filter(o -> o.mode() == m)
                 .map(Operations.Operation::name).toList();
         assertThat(of.apply(Operations.Mode.PLAN)).containsExactlyInAnyOrder("write", "pccc-write", "attr-set",
-                "assembly-set", "service", "reset", "undo");
+                "assembly-set", "service", "reset", "restore", "undo");
         assertThat(of.apply(Operations.Mode.ASK)).containsExactlyInAnyOrder("io-listen", "io-run", "checkout",
                 "probe", "probe-write");
         assertThat(of.apply(Operations.Mode.LOCAL)).containsExactlyInAnyOrder("sim", "serve", "serve-check",
-                "site-add", "site-use", "site-remove", "skills-install", "skills-update", "skills-remove");
+                "site-add", "site-set", "site-use", "site-remove", "skills-install", "skills-update", "skills-remove");
     }
 
     @Test

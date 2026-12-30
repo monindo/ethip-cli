@@ -1,6 +1,6 @@
 // The objects of any device, as raw data: attributes, assemblies, and one service.
 import { Command, Octets, blank, button, clean, device, failure, filled, info, loading, outcomeLine, pane, pick, tabs, text, types } from '/parts.js';
-import { about, args, slotWords, state } from '/state.js';
+import { about, args, state } from '/state.js';
 import { locked, outcome, propose, useChange, useRun } from '/work.js';
 const { h, reactive, onMounted, watch } = window.Vue;
 
@@ -85,8 +85,8 @@ export default {
         isHex(hexText(form.request)) ? h(Octets, { edit: true, label: 'Request data', modelValue: hexText(form.request), 'onUpdate:modelValue': (v) => { form.request = v; } }) : null,
         h('div', button({ id: 'service-send', type: 'submit', variant: 'outlined', disabled: service.busy || !form.code.trim() || !form.path.trim() || (form.request.trim() !== '' && !isHex(hexText(form.request))) }, 'Send…'))]),
       service.error ? failure(service.error, null, 'service') : service.result ? [outcomeLine('ok', `The device answered with status ${clean(service.result.status)} and ${size(service.result.hex)}.`), h(Octets, { modelValue: service.result.hex || '', label: 'Answer' })] : null]);
-    const words = () => (form.part === 'service' ? ['service', ...slotWords(spec), ...(form.request.trim() ? [`--data=${hexText(form.request)}`] : []), spec, form.code, form.path]
-      : form.part === 'assembly' ? ['assembly', 'get', ...slotWords(spec), spec, form.number] : ['attr', single() ? 'get' : 'list', ...slotWords(spec), spec, path()]);
+    const words = () => (form.part === 'service' ? ['service', ...(form.request.trim() ? [`--data=${hexText(form.request)}`] : []), spec, form.code, form.path]
+      : form.part === 'assembly' ? ['assembly', 'get', spec, form.number] : ['attr', single() ? 'get' : 'list', spec, path()]);
     return () => [tabs(form, 'part', [['attributes', 'Attributes'], ['assembly', 'Assemblies'], ['service', 'Service']]),
       form.part === 'attributes' ? attributes() : form.part === 'assembly' ? assemblies() : services(), h(Command, { words: words() })];
   },

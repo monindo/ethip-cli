@@ -4,7 +4,7 @@
 
     <groupId>com.monindo.protocol</groupId>
     <artifactId>ethip-cli</artifactId>
-    <version>0.2.1</version>
+    <version>0.2.2</version>
     <packaging>jar</packaging>
 
     <name>ethip-cli</name>
@@ -31,7 +31,7 @@
         <connection>scm:git:https://github.com/monindo/ethip-cli.git</connection>
         <developerConnection>scm:git:https://github.com/monindo/ethip-cli.git</developerConnection>
         <url>https://github.com/monindo/ethip-cli</url>
-        <tag>v0.2.1</tag>
+        <tag>v0.2.2</tag>
     </scm>
 
     <properties>
@@ -40,16 +40,16 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <!-- Reproducible builds: fixed entry timestamps in every jar, the self-contained jar included. -->
-        <project.build.outputTimestamp>2026-12-28T11:15:27Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-30T14:25:27Z</project.build.outputTimestamp>
 
         <!-- A command that starts the CLI (for example "java -jar target/ethip-cli-X.Y.Z-all.jar" or "target/ethip"):
              BinaryTest runs it as a process. Empty: BinaryTest is skipped. -->
         <ethip.cli.command />
 
         <!-- The libraries (build order: ethip-common, ethip-client, ethip-server, then this repository). -->
-        <ethip-common.version>0.2.1</ethip-common.version>
-        <ethip-client.version>0.2.1</ethip-client.version>
-        <ethip-server.version>0.2.1</ethip-server.version>
+        <ethip-common.version>0.2.2</ethip-common.version>
+        <ethip-client.version>0.2.2</ethip-client.version>
+        <ethip-server.version>0.2.2</ethip-server.version>
         <!-- Knowledge base, as in the libraries. The tests of the CLI read none of it. -->
         <ethip.kb.dir>${project.basedir}/../ethip-specs/knowledge-base</ethip.kb.dir>
         <ethip.kb.optional>false</ethip.kb.optional>

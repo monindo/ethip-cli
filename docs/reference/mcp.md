@@ -16,6 +16,9 @@
 The tools use the options `--site`, `--broadcast`, `--originator`, `--timeout` and `--anomaly-reports` of the server.
 The agent cannot change them.
 
+The server keeps the site that it has at its start: the site of `--site`, of `ETHIP_SITE`, or the default site. A later
+`ethip site use` does not change the site of a server that runs. Start the server again to use another site.
+
 ## Read tools
 
 | Tool | Command | Arguments |

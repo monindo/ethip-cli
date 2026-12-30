@@ -10,6 +10,36 @@ This file records what each release gives to users, in the words of its release 
 not listed here. For every command and option of the latest version, read the
 [command reference](docs/reference/commands.md). To install the command, read the [README](README.md).
 
+## 0.2.2 - 2026-12-28
+
+- New: `site set` changes a site profile and keeps the rest of the file. `site use --none` removes the default site.
+  `--site=` uses no site. A profile can have a `description`.
+- New: `restore` writes values of a snapshot back to its device, for the tags that you name only. The page of `ui` offers it
+  after a comparison. It asks before each run, and `undo` takes it back.
+- New: the page of `ui` asks for the site at the start when none is given, and sends nothing to a device before you
+  choose. You can change the site in the bar, save your session as a site, and add a device to the site.
+- New: the page of `ui` remembers the theme, the help panel, the interval of Live, and the last sites and devices. The file
+  `ui.json` is private. A button empties the list.
+- New: `ui --idle` stops the program some time after its last page closes, and never during a task. The page has a Quit
+  button.
+- New: Live has an interval, from 500 ms to 1 minute, and works for data files too.
+- New: an empty Site view can start a simulated device. It refuses each write until you allow it.
+- New: `checkout` and `undo` name each value that they could not write back, in `notRestored`. The page shows such a
+  value until you say that you read it.
+- Changed behaviour: the read-only lock of a site profile is for that site only in the page of `ui`. `--read-only` and
+  `ETHIP_READ_ONLY=1` still lock each site.
+- Changed behaviour: in the page of `ui`, Checkout is now a tab of Checks, with the check of the setup. The survey is the
+  tab Site report. The addresses of the views in the browser changed.
+- Security: `mcp` keeps the site of its start. Before, a server that you started without `--site` followed each change of
+  the default site, also for the tool `write`.
+- Fix: `checkout` goes on when a device gives an answer that the command cannot use. The step fails, and its value is put
+  back or named in `notRestored`. Before, the plan stopped: a written value could stay in the device, without a line in
+  the audit trail.
+- Fix: `ui --open` gives no output pipe to the browser. Before, on Linux, a browser that the command started could stop
+  after many lines of its own output, or fail after the end of `ui`.
+- Fix: a task of the page of `ui` that fails with an error of the Java runtime now ends. Before, the page waited for it,
+  and the site could not change.
+
 ## 0.2.1 - 2026-12-28
 
 - New: the page of `ui` has a new design, in light and dark. Its views follow the work: find devices, work with one

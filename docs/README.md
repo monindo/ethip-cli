@@ -19,12 +19,14 @@ reference for exact names and defaults, and the explanation to understand the de
 | [Work with tag lists](how-to/tag-lists.md) | Export, check, compare and simulate a tag list |
 | [Run serve as a service](how-to/run-serve-as-a-service.md) | Writes, reload, metrics and containers |
 | [Survey a site](how-to/survey-a-site.md) | Survey, snapshot, compare, simulate and check health |
+| [Write a snapshot back](how-to/write-a-snapshot-back.md) | Give a device the earlier values of the tags that you name |
 | [Undo a change](how-to/undo-a-change.md) | Audit trail and undo |
 | [Receive and send I/O data](how-to/io-connections.md) | Class 1 connections |
 | [Connect an AI agent with MCP](how-to/connect-an-ai-agent-with-mcp.md) | The MCP server and its write list |
 | [Explore devices in a browser](how-to/explore-devices-in-a-browser.md) | Find devices, follow and write values, compare, check and simulate, on a page of this computer |
 | [Check a real device](how-to/check-a-real-device.md) | `probe`, `probe-write` and their reports |
 | [Report a protocol anomaly](how-to/report-a-protocol-anomaly.md) | Anomaly reports |
+| [Open the page from the menu](how-to/open-the-page-from-the-menu.md) | Start the page without a terminal, on Windows, macOS and Linux |
 | [Use a site profile](how-to/use-a-site-profile.md) | Keep the settings of a site in one file |
 | [Install agent skills](how-to/install-agent-skills.md) | Install the agent skills |
 | [Run a checkout plan](how-to/run-a-checkout-plan.md) | Check tags against expected values, with a report |

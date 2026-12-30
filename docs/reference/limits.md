@@ -19,9 +19,14 @@ page.
 | `within` of a checkout step | 0s | up to 60s |
 | elements of one tag of `sim` | 10000 | fixed |
 | size of a site profile, a tag list or a snapshot | 4 MiB | fixed |
-| jobs that wait or run at the same time in the page of `ui` | 32 | fixed |
-| jobs of the page of `ui` that run until they are stopped | 8 | 12h each, 24h for `sim` and `serve` |
+| tasks that wait or run at the same time in the page of `ui` | 32 | fixed |
+| tasks of the page of `ui` that run until they are stopped | 8 | 12h each, 24h for `sim` and `serve` |
 | time to confirm a change in the page of `ui` | 5m | fixed |
+| time without an open page before `ui --idle` stops it | no limit | 10s to 30d |
+| time that a change of site waits for the tasks that it stops | 10s | fixed |
+| last sites and devices that the page of `ui` remembers | 8 | fixed |
+| size of the memory of the page, `ui.json` | 1 MiB | fixed |
+| description of a site profile |  | 1 to 200 characters |
 | files that one session of `ui` takes from the browser | 32 | fixed |
 | size of one of these files | 4 MiB | fixed |
 | size of a checkout plan or a `serve` configuration | 1 MiB | fixed |

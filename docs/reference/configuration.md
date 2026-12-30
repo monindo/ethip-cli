@@ -9,7 +9,9 @@ For the site, `ethip` uses the first of these that is given:
 
 1. the option `--site`;
 2. the variable `ETHIP_SITE`;
-3. the default site, which `ethip site use` sets.
+3. the default site, which `ethip site use` sets and `ethip site use --none` removes.
+
+An empty name, `--site=`, uses no site. With none of these, the page of `ethip ui` asks for the site.
 
 For the broadcast address, the originator and the timeout, `ethip` uses the option, then the site profile, then the
 default. The broadcast address and the originator have no default.
@@ -41,15 +43,17 @@ or the key `read-only` of the site profile.
 | `sites/<name>.yaml` | Configuration | A site profile |
 | `default-site` | Configuration | The name of the default site |
 | `audit.jsonl`, `audit.1.jsonl` to `audit.5.jsonl` | State | The [audit trail](output.md#audit-trail) |
+| `ui.json` | State | What the [page of `ui`](#memory-of-the-page) remembers |
 | `mcp/` | State | The large results of the [MCP server](mcp.md) |
 
 `ethip doctor` shows the directories of your computer.
 
 ## Site profile
 
-`ethip site add` writes the profile. You can also edit the file. Each key is optional. An unknown key is an error.
+`ethip site add` writes the profile, and `ethip site set` changes it. You can also edit the file. Each key is optional. An unknown key is an error.
 
 ```yaml
+description: "Bottling hall, line 1 to 4"
 broadcast: "192.0.2.255"
 originator: "1234:1"
 timeout: "2s"
@@ -63,6 +67,7 @@ mcp:
 
 | Key | Value |
 |---|---|
+| `description` | One line for you, 1 to 200 characters |
 | `broadcast` | The broadcast address of the subnet, `ADDRESS` or `ADDRESS:PORT` |
 | `originator` | Your ODVA vendor id and a serial number, `VENDOR:SERIAL` |
 | `timeout` | The time to wait for an answer, 100ms to 60s |
@@ -73,3 +78,20 @@ mcp:
 The name of a site has 1 to 64 letters, digits, `.`, `_` or `-`. The first character is a letter or a digit.
 
 A duration is a number and a unit: `ms`, `s`, `m`, `h` or `d`. A number without a unit is seconds.
+
+## Memory of the page
+
+The page of `ethip ui` writes `ui.json`. Only your user can read the file. You can delete it: the page then starts without
+a memory.
+
+| Key | Content |
+|---|---|
+| `schema` | `ethip-ui-memory/1` |
+| `theme` | `light` or `dark` |
+| `help` | `true` when the help panel is open |
+| `live` | The interval of **Live**: `500ms`, `1s`, `2s`, `5s`, `10s`, `30s` or `1m` |
+| `lastSite` | The site that was open last |
+| `recent` | The last 8 sites, and devices without a site. Each one has `site`, `device`, `place` (the view and the tab) and `time` |
+
+The file never holds a key, a password or a value of a device. A file that is not valid counts as empty, and the page says
+so. The page uses `recent` only for the order of its list and for a button: it opens no device by itself.

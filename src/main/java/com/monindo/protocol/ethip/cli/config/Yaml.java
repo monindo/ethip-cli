@@ -128,6 +128,11 @@ public final class Yaml {
         }
     }
 
+    /** The root mapping as nodes with their place in the text, or empty when the document has no such root. */
+    static Optional<MappingNode> nodes(String text, String file) {
+        return parse(text, file) instanceof MappingNode m ? Optional.of(m) : Optional.empty();
+    }
+
     static CliException error(String file, Node node, String message) {
         return new CliException(ExitCode.USAGE, where(file, node) + ": " + message);
     }

@@ -1,6 +1,7 @@
 // One I/O connection to the device, as a scanner opens it.
 import { Command, Octets, blank, button, choice, clean, failure, filled, flag, fold, info, mark, options, outcomeLine, pane, text } from '/parts.js';
-import { args, slotWords, state } from '/state.js';
+import { args, state } from '/state.js';
+import { unsavedLine } from '/sites.js';
 import { NeedOriginator, locked, notes, progress, running, source, start, track } from '/work.js';
 const { h, reactive, computed } = window.Vue;
 
@@ -38,7 +39,7 @@ export default {
       if (state.info && !state.info.originator) {
         return h(NeedOriginator, { why: 'An I/O connection carries the vendor id and the serial number of the scanner.' });
       }
-      return [h('div', { class: 'columns-2' }, [pane('Open a connection', 'Take the connection points and the sizes from the documentation of the device or from its EDS file. The page shows the connection first, then asks.', lock || h('form', { class: 'stack', onSubmit: (e) => { e.preventDefault(); start(owns() ? owner : listen, call()); } }, [
+      return [unsavedLine(), h('div', { class: 'columns-2' }, [pane('Open a connection', 'Take the connection points and the sizes from the documentation of the device or from its EDS file. The page shows the connection first, then asks.', lock || h('form', { class: 'stack', onSubmit: (e) => { e.preventDefault(); start(owns() ? owner : listen, call()); } }, [
         choice(form, 'kind', kinds, { id: 'io-kind', disabled: busy }),
         h('div', { class: 'form top pair' }, [text(form, 'point', 'Input point', { id: 'io-point', hint: 'The assembly that the device sends. Example: 100', term: 'point' }), text(form, 'size', 'Input size, octets', { id: 'io-size', hint: 'Example: 32' })]),
         owns() ? h('div', { class: 'form top pair' }, [text(form, 'out', 'Output point', { id: 'io-out', hint: 'The assembly that the device receives. Example: 150', term: 'owner' }), text(form, 'outSize', 'Output size, octets', { id: 'io-outsize', hint: 'Example: 32' })])
@@ -46,7 +47,7 @@ export default {
         fold([h('div', { class: 'form top pair' }, [text(form, 'rpi', 'Packet interval', { hint: 'Example: 100ms', term: 'interval' }), text(form, 'duration', 'Duration', { hint: 'The connection closes after it. 1h at most.' })]), text(form, 'config', 'Configuration assembly', { id: 'io-config', hint: 'Empty when the documentation names none.', term: 'configuration', class: 'short' })]),
         owns() && outData.value ? h('div', { class: 'stack' }, [h('h3', 'Output data'), h(Octets, { edit: !busy, label: 'Output data', modelValue: outData.value, 'onUpdate:modelValue': (v) => { form.data = v; } }), flag(form, 'run', 'Run mode: the device applies the outputs, and equipment can move', { id: 'io-run' }), form.run ? null : h('p', { class: 'hint' }, 'In idle, the device receives the data and does not apply it.')]) : null,
         h('div', { class: 'form' }, [button({ id: 'io-open', type: 'submit', variant: 'outlined', disabled: busy || !ready() }, 'Open the connection…'), missing() ? h('span', { class: 'hint' }, missing()) : null])])), connection()]),
-      h(Command, { words: ['io', owns() ? 'run' : 'listen', ...options(call(), flags).filter((w) => !/=:$/.test(w)), ...slotWords(spec), spec] })];
+      h(Command, { words: ['io', owns() ? 'run' : 'listen', ...options(call(), flags).filter((w) => !/=:$/.test(w)), spec] })];
     };
   },
 };

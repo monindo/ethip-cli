@@ -2,7 +2,10 @@
 const { reactive } = window.Vue;
 
 const key = window.sessionStorage.getItem('key') || '';
-export const link = reactive({ key: key !== '', lost: false, jobs: [], ready: false, verbose: false });
+export const link = reactive({ key: key !== '', lost: false, stopped: false, revision: 0, attention: [], jobs: [], ready: false, verbose: false });
+
+/** What the page does when the site, its settings or a value to write back changed: `state.js` sets it. */
+export const news = { changed: async () => {} };
 
 const waiting = new Map();
 const early = new Map();
@@ -10,7 +13,8 @@ let starting = 0;
 let after = 0;
 
 async function request(path, body) {
-  const headers = { 'X-Ethip-Key': key };
+  // The revision says which site this page shows: the server refuses a request that was made for another one.
+  const headers = { 'X-Ethip-Key': key, 'X-Ethip-Revision': String(link.revision) };
   const init = { credentials: 'same-origin', headers };
   if (body !== undefined) {
     init.method = 'POST';
@@ -24,6 +28,10 @@ async function request(path, body) {
   } catch (e) {
     data = { error: `the server answered HTTP ${r.status}` };
   }
+  if (r.status === 401 || r.status === 403) {
+    // Another start has other keys.
+    link.key = false;
+  }
   if (!r.ok && !data.error) {
     data.error = `the server answered HTTP ${r.status}`;
   }
@@ -35,7 +43,7 @@ async function safe(path, body) {
     return await request(path, body);
   } catch (e) {
     link.lost = true;
-    return { error: 'No answer from the ethip command. It has stopped, or this computer blocks the connection.' };
+    return { error: 'No connection to the program. It has stopped, or this computer blocks the connection.' };
   }
 }
 
@@ -129,6 +137,13 @@ export const forget = (id) => safe('/api/forget', { plan: id });
 export const stop = (job) => safe('/api/stop', { job });
 export const info = () => safe('/api/info');
 export const settings = (s) => safe('/api/settings', s);
+/** Changes the site. The answer names the tasks that work on a device, unless `stop` is true. */
+export const site = (name, stop) => safe('/api/site', { site: name, stop });
+/** Notes a choice or a place in the memory of the page, which stays from one start to the next. */
+export const memory = (what) => safe('/api/memory', what);
+/** The person read which values are not back. */
+export const read = (id) => safe('/api/read', { id });
+export const quit = (stopTasks) => safe('/api/quit', { stop: stopTasks });
 /** Every kept event of one job. */
 export const history = (job) => safe(`/api/events?job=${encodeURIComponent(job)}`);
 
@@ -181,15 +196,19 @@ export async function listen() {
   link.ready = true;
   begun();
   let failed = 0;
-  for (;;) {
+  while (link.key && !link.stopped) {
     try {
       const batch = await request(`/api/events?after=${after}`);
       if (batch.error) {
-        await pause(2000);
+        await pause(link.key ? 2000 : 0);
         continue;
       }
       failed = 0;
       link.lost = false;
+      if (batch.revision !== link.revision || JSON.stringify(batch.attention) !== JSON.stringify(link.attention)) {
+        link.attention = batch.attention;
+        await news.changed();
+      }
       link.jobs = batch.jobs;
       batch.events.forEach(deliver);
       after = batch.next;
@@ -203,7 +222,7 @@ export async function listen() {
       link.lost = true;
       for (const [id, all] of [...waiting]) {
         waiting.delete(id);
-        all.forEach((w) => w.done({ code: 1, error: 'The connection to the ethip command is lost.', notes: w.notes }));
+        all.forEach((w) => w.done({ code: 1, error: 'The connection to the program is lost.', notes: w.notes }));
       }
       await pause(2000);
     }

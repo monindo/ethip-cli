@@ -6,6 +6,7 @@ EtherNet/IP has no authentication and no encryption. Any computer on the network
 Each change passes these steps in order:
 
 1. The read-only lock: `--read-only`, `ETHIP_READ_ONLY=1` or `read-only: true` in the site profile refuses it.
+   In the page of `ui`, the lock of a profile is for that site only. `--read-only` and the variable lock each site.
 2. For an AI agent, only the writes that `mcp.writable` lists.
 3. `--dry-run` shows the change and sends nothing.
 4. The confirmation. Without a terminal, `--yes` is needed.
@@ -17,6 +18,16 @@ names the address of the client. A gateway or a proxy can put its own address in
 address then allows every client behind it. Name such addresses in `ETHIP_SHARED_ADDRESSES`, and `ethip` refuses them in
 an allow-list. The container image does this for its own networks. Because an address can be forged, keep `serve` and `sim` on a network that only
 trusted devices can reach.
+
+## The page of `ui`
+
+A computer that moves between sites can send the requests of one site to the network of another one, because two sites can
+use the same addresses. For this reason, the page sends nothing before you choose a site, also when it remembers the last
+one. The bar and each question before a change show the open site. A change that you prepared for one site is never sent
+after a change of site.
+
+The page cannot remove a lock. But a lock of a profile protects only the work with that profile: the same device, opened by
+its address without a site, has no lock. Use `--read-only` when the page must not change any device.
 
 ## `probe`
 

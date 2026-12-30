@@ -26,6 +26,12 @@ final class Operations {
     /** The operations whose command writes files. */
     private static final Set<String> WRITERS = Set.of("survey", "snapshot", "tags-export", "checkout", "probe",
             "probe-write");
+    /** The services of this computer. They go on when the site changes. */
+    private static final Set<String> SERVICES = Set.of("sim", "serve", "serve-check");
+    /** The operations that need no site: they stay on this computer. */
+    private static final Set<String> HOME = Set.of("sites", "site-show", "site-add", "site-set", "site-use",
+            "site-remove", "skills", "skill-show", "skills-install", "skills-update", "skills-remove", "completion",
+            "describe", "reference", "version");
     /** The changes that need the name of the device, typed by the person. */
     private static final Set<String> STRONG = Set.of("reset", "io-run", "io-idle", "io-listen-only");
     private static final Pattern COPY = Pattern.compile("(^|=)in[0-9]+/");
@@ -107,6 +113,16 @@ final class Operations {
             return mode == Mode.PLAN || mode == Mode.ASK;
         }
 
+        /** Whether it runs a service of this computer, which goes on when the site changes. */
+        boolean service() {
+            return SERVICES.contains(name);
+        }
+
+        /** Whether it can run before the person chose a site: it sends nothing to a device. */
+        boolean home() {
+            return HOME.contains(name);
+        }
+
         /** Whether the job has its own directory: the command reads files of the session, or writes files. */
         boolean directory() {
             return WRITERS.contains(name) || args.stream().anyMatch(a -> a.kind() == Kind.FILE);
@@ -147,6 +163,7 @@ final class Operations {
             Duration.ofHours(1).toMillis());
     private static final Arg SESSION = new Arg("session", Kind.TEXT, false, "--session", 1, 64);
     private static final Arg SITE = new Arg("name", Kind.TEXT, true, null, 1, 64);
+    private static final Arg DESCRIPTION = new Arg("description", Kind.TEXT, false, "--description", 1, 200);
     private static final Arg FIRST = new Arg("first", Kind.FILE, true, null, 1, 1);
     private static final Arg SECOND = new Arg("second", Kind.FILE, true, null, 1, 1);
     private static final Arg RUN_TIME = new Arg("duration", Kind.DURATION, false, "--duration", 1,
@@ -222,6 +239,7 @@ final class Operations {
             read("tags-check", List.of("tags", "check"), FIRST),
             read("tags-diff", List.of("tags", "diff"), FIRST, SECOND),
             read("tags-diff-live", List.of("tags", "diff", "--live"), SLOT, FIRST, DEVICE),
+            plan("restore", List.of("restore"), SLOT, DEVICE, FIRST, names()),
             // Changes
             read("audit-log", List.of("audit", "log"), SESSION,
                     new Arg("last", Kind.INTEGER, false, "--last", 1, 10_000)),
@@ -259,8 +277,16 @@ final class Operations {
                     new Arg("broadcast", Kind.TEXT, false, "--broadcast", 1, 256),
                     new Arg("originator", Kind.TEXT, false, "--originator", 1, 64),
                     new Arg("timeout", Kind.TEXT, false, "--timeout", 1, 32), flag("readOnly", "--read-only"),
-                    new Arg("devices", Kind.TEXTS, false, "--device", 1, 256), SITE)),
-            local("site-use", List.of("site", "use"), SITE),
+                    new Arg("devices", Kind.TEXTS, false, "--device", 1, 256), DESCRIPTION, SITE)),
+            local("site-set", List.of("site", "set"),
+                    new Arg("broadcast", Kind.TEXT, false, "--broadcast", 1, 256),
+                    new Arg("originator", Kind.TEXT, false, "--originator", 1, 64),
+                    new Arg("timeout", Kind.TEXT, false, "--timeout", 1, 32), flag("readOnly", "--read-only"),
+                    new Arg("devices", Kind.TEXTS, false, "--device", 1, 256),
+                    new Arg("removeDevices", Kind.TEXTS, false, "--remove-device", 1, 256), DESCRIPTION,
+                    new Arg("unset", Kind.TEXTS, false, "--unset", 1, 5), SITE),
+            local("site-use", List.of("site", "use"), flag("none", "--none"),
+                    new Arg("name", Kind.TEXT, false, null, 1, 64)),
             local("site-remove", List.of("site", "remove"), SITE),
             read("skills", List.of("skills", "list")),
             text("skill-show", List.of("skills", "show"), NAME, new Arg("file", Kind.TEXT, false, null, 1, 256)),
@@ -367,6 +393,20 @@ final class Operations {
             }
         }
         return new Call(List.copyOf(options), List.copyOf(positionals), List.copyOf(read));
+    }
+
+    /** The device that a call is for, or {@code null} when it names none, or more than one. */
+    static String device(Operation op, Call call) {
+        int at = 0;
+        for (Arg a : op.args()) {
+            if (a.name().equals("device")) {
+                return at < call.positionals().size() ? call.positionals().get(at) : null;
+            }
+            if (a.option() == null) {
+                at++;
+            }
+        }
+        return null;
     }
 
     /** The name of a file in the directory of the job. Two files with one name get different ones. */

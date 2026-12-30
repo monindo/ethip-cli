@@ -116,7 +116,7 @@
    }
   },
   "checkout": {
-   "view": "Checkout",
+   "view": "Checks",
    "arguments": {
     "PLAN": {
      "control": "upload"
@@ -171,7 +171,7 @@
    }
   },
   "doctor": {
-   "view": "Settings",
+   "view": "Checks",
    "arguments": {}
   },
   "identify": {
@@ -442,6 +442,26 @@
     }
    }
   },
+  "restore": {
+   "view": "Compare",
+   "arguments": {
+    "DEVICE": {
+     "control": "the device of the comparison"
+    },
+    "SNAPSHOT": {
+     "control": "the first file of the comparison"
+    },
+    "NAME": {
+     "control": "check boxes of the differences"
+    },
+    "--slot": {
+     "control": "slot of the chosen device, given when it is opened"
+    },
+    "--other-device": {
+     "exception": "the page writes to the device of the snapshot only; for another device, use a terminal"
+    }
+   }
+  },
   "serve": {
    "view": "Simulate",
    "arguments": {
@@ -519,6 +539,9 @@
     },
     "--device": {
      "control": "alias rows"
+    },
+    "--description": {
+     "control": "description field"
     }
    }
   },
@@ -531,6 +554,26 @@
    "arguments": {
     "NAME": {
      "control": "row action"
+    }
+   }
+  },
+  "site set": {
+   "view": "Settings",
+   "arguments": {
+    "NAME": {
+     "control": "row selection"
+    },
+    "--device": {
+     "control": "alias rows; \"Add to the site\" in the menu of a device"
+    },
+    "--remove-device": {
+     "control": "the remove button of an alias row"
+    },
+    "--description": {
+     "control": "description field"
+    },
+    "--unset": {
+     "control": "an emptied field; the lock is never removed here"
     }
    }
   },
@@ -547,6 +590,9 @@
    "arguments": {
     "NAME": {
      "control": "row action"
+    },
+    "--none": {
+     "control": "\"Ask at each start\""
     }
    }
   },
@@ -732,6 +778,9 @@
     },
     "--serve-config": {
      "exception": "set before the page exists: the page runs only these files"
+    },
+    "--idle": {
+     "exception": "set before the page exists"
     }
    }
   },
@@ -796,7 +845,7 @@
    "exception": "the views replace the formats; downloads give JSON and CSV"
   },
   "--site": {
-   "control": "Settings, This session"
+   "control": "the chooser of the sites, and the site button of the bar"
   },
   "--broadcast": {
    "control": "Settings, This session"

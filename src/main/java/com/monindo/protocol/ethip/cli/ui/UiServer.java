@@ -82,15 +82,27 @@ public final class UiServer implements AutoCloseable {
     private static final String WRONG_NAME = "type the name of the device as the question shows it. Nothing was sent.";
     /** A report of values that are not back. A quote in a text of the device is escaped, so it cannot match. */
     private static final Pattern NOT_RESTORED = Pattern.compile("\"notRestored\"\\s*:\\s*\\[\\s*\\{");
+    private static final JsonReader.Limits REPORT = new JsonReader.Limits(Jobs.MAX_JOB_CHARS, 64, 1_000_000, 1 << 20);
+    /** The header with the state of the session that the page shows: its site and its settings. */
+    static final String REVISION_HEADER = "X-Ethip-Revision";
+    /** How long a change of the site waits for the tasks that it stops, before it answers that they still run. */
+    private static final int SITE_WAIT_SECONDS = 10;
+    /** The readings that go on until they are stopped, and the short ones: a change of the site stops them. */
+    private static final Set<String> LIVE = Set.of("watch", "read", "pccc-read");
+    private static final String CHANGED = "The site or its settings changed in another tab or program. Nothing was "
+            + "sent. Look at the page, then do it again.";
     private static final String THIRD_PARTY = "third-party/";
 
+    private static final String NO_KEY = "This browser has no key for the session";
+    private static final String OPEN = "Open the address that ethip ui printed in the terminal. It holds the key. "
+            + "A new start gives a new key.";
     private static final SecureRandom RANDOM = new SecureRandom();
     /** The files of the page. The brand file is JSON, and the page gets it as a module. */
     static final List<String> FILES = List.of("app.css", "start.js", "app.js", "api.js", "device-checks.js",
             "device-files.js", "device-io.js", "device-objects.js", "device-tags.js", "help.js", "icons.js", "parts.js",
-            "settings-agents.js", "settings-profiles.js", "settings-reference.js", "state.js", "view-about.js",
-            "view-changes.js", "view-checkout.js", "view-compare.js", "view-device.js", "view-settings.js",
-            "view-simulate.js", "view-site.js", "view-watch.js", "work.js",
+            "settings-agents.js", "settings-profiles.js", "settings-reference.js", "sites.js", "state.js",
+            "view-about.js", "view-changes.js", "view-checks.js", "view-compare.js", "view-device.js",
+            "view-settings.js", "view-simulate.js", "view-site.js", "view-watch.js", "work.js",
             THIRD_PARTY + "vue.runtime.global.prod.js", THIRD_PARTY + "vuetify.min.js",
             THIRD_PARTY + "vuetify.min.css");
 
@@ -147,8 +159,18 @@ public final class UiServer implements AutoCloseable {
      * @param originator whether the run has an originator identity
      * @param readOnly why the changes are refused, or {@code null} when they are allowed
      * @param version the version of the CLI
+     * @param siteLocked whether the profile of the site refuses changes
+     * @param profile what the profile of the site holds, or {@code null} without a site
+     * @param otherSite whether a command without {@code --site} takes a site by itself: then the command line that the
+     *        page shows says that there is none
      */
-    public record Info(String site, String broadcast, boolean originator, String readOnly, String version) {
+    public record Info(String site, String broadcast, boolean originator, String readOnly, String version,
+            boolean siteLocked, Map<String, Object> profile, boolean otherSite) {
+
+        /** Copies the profile, whose values can be {@code null}. */
+        public Info {
+            profile = profile == null ? null : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(profile));
+        }
     }
 
     /**
@@ -159,9 +181,10 @@ public final class UiServer implements AutoCloseable {
      * @param opened runs each time a browser gives the key of the address
      * @param state the directory for the files of the session
      * @param configurations the {@code serve} configurations that the person named: the page runs no other one
+     * @param quit ends the run, when the person asks for it in the page
      */
     public record Session(Clock clock, Consumer<String> trace, Runnable opened, Path state,
-            List<String> configurations) {
+            List<String> configurations, Runnable quit) {
 
         /** Copies the list. */
         public Session {
@@ -169,7 +192,21 @@ public final class UiServer implements AutoCloseable {
         }
     }
 
-    private record Plan(Operations.Operation operation, Operations.Call call, List<Change> changes,
+    /** The values that a task did not put back, until the person says that they read them. */
+    private record Attention(String id, String operation, String site, List<Object> values, Object files) {
+
+        Map<String, Object> json() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", id);
+            m.put("operation", operation);
+            m.put("site", site);
+            m.put("values", values);
+            m.put("files", files);
+            return m;
+        }
+    }
+
+    private record Plan(String job, Operations.Operation operation, Operations.Call call, List<Change> changes,
             Optional<String> name, boolean verbose, Instant expires) {
     }
 
@@ -196,6 +233,16 @@ public final class UiServer implements AutoCloseable {
     private final Object lock = new Object();
     private Settings settings;
     private Info info;
+    /** Goes up with each change of the site or of its settings. A request made for an earlier one is refused. */
+    private long revision = 1;
+    /** Whether a change of the site waits for the end of tasks: no other task starts. */
+    private boolean moving;
+    private final Settings begin;
+    private final UiMemory memory;
+    private final Runnable quit;
+    private final Map<String, Attention> attention = new LinkedHashMap<>();
+    /** The time of the last request of a page, of {@link System#nanoTime()}. */
+    private volatile long seen = System.nanoTime();
 
     private UiServer(HttpServer http, ExecutorService executor, Runner runner, Settings settings, Session session)
             throws IOException {
@@ -203,7 +250,10 @@ public final class UiServer implements AutoCloseable {
         this.executor = executor;
         this.runner = runner;
         this.settings = settings;
+        this.begin = settings;
         this.info = runner.check(settings);
+        this.memory = new UiMemory(session.state(), session.clock());
+        this.quit = session.quit();
         this.clock = session.clock();
         this.trace = session.trace();
         this.opened = session.opened();
@@ -230,7 +280,8 @@ public final class UiServer implements AutoCloseable {
             throw new IOException("the brand file of the page is not JSON", e);
         }
         content.put("/icon.svg", new String(file("icon.svg"), StandardCharsets.UTF_8).replace("{{accent}}",
-                String.valueOf(((Map<?, ?>) brand.get("light")).get("primary"))).getBytes(StandardCharsets.UTF_8));
+                String.valueOf(((Map<?, ?>) ((Map<?, ?>) brand.get("themes")).get("light")).get("accent")))
+                .getBytes(StandardCharsets.UTF_8));
         this.jobs = new Jobs(clock, trace, files::drop);
     }
 
@@ -310,6 +361,14 @@ public final class UiServer implements AutoCloseable {
         executor.shutdownNow();
     }
 
+    /** How long no page is open and no job runs. */
+    public Duration idle() {
+        if (waiting.availablePermits() < MAX_WAITING || jobs.active()) {
+            seen = System.nanoTime();
+        }
+        return Duration.ofNanos(System.nanoTime() - seen);
+    }
+
     /** Whether a job runs that can change a device: the end waits for it. */
     public boolean changing() {
         return jobs.changing();
@@ -346,7 +405,7 @@ public final class UiServer implements AutoCloseable {
         h.set("Cross-Origin-Resource-Policy", "same-origin");
         String host = ex.getRequestHeaders().getFirst("Host");
         if (host == null || !hosts.contains(host)) {
-            error(ex, 421, nonce, "This server answers only at its own address.");
+            error(ex, 421, nonce, "Not this address", "This server answers only at its own address.");
             return;
         }
         String method = ex.getRequestMethod();
@@ -354,32 +413,33 @@ public final class UiServer implements AutoCloseable {
         String query = ex.getRequestURI().getRawQuery();
         if (method.equals("GET") && path.equals("/") && query != null && query.startsWith("token=")) {
             if (!same(query.substring("token=".length()), token)) {
-                error(ex, 401, nonce, "The key in the address is not valid. Open the address that ethip ui printed. "
-                        + "Each run has a new address.");
+                error(ex, 401, nonce, NO_KEY, OPEN);
                 return;
             }
             // Not a redirect: after a redirect from another place, a browser does not send a strict cookie.
             h.set("Set-Cookie", cookie + "=" + token + "; Path=/; HttpOnly; SameSite=Strict");
-            page(ex, 200, "start.html", nonce, "");
+            page(ex, 200, "start.html", nonce, "", "");
             opened.run();
             return;
         }
         if (!authenticated(ex)) {
-            error(ex, 401, nonce, "This page needs the key of its session. Open the address that ethip ui printed.");
+            error(ex, 401, nonce, NO_KEY, OPEN);
             return;
         }
         if (path.startsWith("/api/")) {
+            seen = System.nanoTime();
             api(ex, method, path, query);
+            seen = System.nanoTime();
         } else if (!method.equals("GET")) {
             h.set("Allow", "GET");
-            error(ex, 405, nonce, "This request is not possible here.");
+            error(ex, 405, nonce, "Not possible", "This request is not possible here.");
         } else if (path.equals("/") && query == null) {
-            page(ex, 200, "index.html", nonce, "");
+            page(ex, 200, "index.html", nonce, "", "");
         } else if (query == null && path.length() > 1 && content.containsKey(path)) {
             send(ex, 200, path.endsWith(".css") ? "text/css; charset=utf-8" : path.endsWith(".svg") ? "image/svg+xml"
                     : "text/javascript; charset=utf-8", content.get(path));
         } else {
-            error(ex, 404, nonce, "There is no such page.");
+            error(ex, 404, nonce, "Not found", "There is no such page.");
         }
     }
 
@@ -390,17 +450,20 @@ public final class UiServer implements AutoCloseable {
                 + "form-action 'none'";
     }
 
-    private void page(HttpExchange ex, int status, String file, String nonce, String message) throws IOException {
+    private void page(HttpExchange ex, int status, String file, String nonce, String heading, String message)
+            throws IOException {
         ex.getResponseHeaders().set("Content-Security-Policy", policy(nonce));
         String text = new String(content.get(file), StandardCharsets.UTF_8).replace("{{nonce}}", nonce)
-                .replace("{{maker}}", String.valueOf(brand.get("maker")))
-                .replace("{{tool}}", String.valueOf(brand.get("tool"))).replace("{{message}}", message);
+                .replace("{{vendor}}", String.valueOf(brand.get("vendor")))
+                .replace("{{tool}}", String.valueOf(brand.get("tool"))).replace("{{heading}}", heading)
+                .replace("{{message}}", message);
         send(ex, status, "text/html; charset=utf-8", text.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** A page that needs no key and loads nothing. The message is a text of this class. */
-    private void error(HttpExchange ex, int status, String nonce, String message) throws IOException {
-        page(ex, status, "error.html", nonce, message);
+    /** A page that needs no key and loads nothing. The heading and the message are texts of this class. */
+    private void error(HttpExchange ex, int status, String nonce, String heading, String message)
+            throws IOException {
+        page(ex, status, "error.html", nonce, heading, message);
     }
 
     private void api(HttpExchange ex, String method, String path, String query)
@@ -506,7 +569,13 @@ public final class UiServer implements AutoCloseable {
             return;
         }
         try {
-            json(ex, 200, jobs.events(after, null, WAIT));
+            Map<String, Object> batch = jobs.events(after, null, WAIT);
+            // Read after the events: a page that has an event of a change has the state after it too.
+            synchronized (lock) {
+                batch.put("revision", revision);
+                batch.put("attention", List.copyOf(attention.keySet()));
+            }
+            json(ex, 200, batch);
         } finally {
             waiting.release();
         }
@@ -546,7 +615,10 @@ public final class UiServer implements AutoCloseable {
             case "/api/send" -> sendPlan(ex, request);
             case "/api/forget" -> {
                 if (request.get("plan") instanceof String id) {
-                    plans.remove(id);
+                    Plan p = plans.remove(id);
+                    if (p != null) {
+                        jobs.answered(p.job(), false);
+                    }
                 }
                 json(ex, 200, Map.of("forgotten", true));
             }
@@ -556,11 +628,21 @@ public final class UiServer implements AutoCloseable {
                 json(ex, 200, switch (a) {
                     case TAKEN -> Map.of("taken", true);
                     case WRONG_NAME -> Map.of("error", WRONG_NAME);
-                    case GONE -> Map.of("error", "the job does not wait for an answer any more. Nothing was sent.");
+                    case GONE -> Map.of("error", "the task does not wait for an answer any more. Nothing was sent.");
                 });
             }
             case "/api/stop" -> json(ex, 200, Map.of("stopping", jobs.cancel(request.get("job"))));
             case "/api/settings" -> settings(ex, request);
+            case "/api/site" -> site(ex, request);
+            case "/api/memory" -> memory(ex, request);
+            case "/api/read" -> {
+                synchronized (lock) {
+                    attention.remove(String.valueOf(request.get("id")));
+                }
+                jobs.wake();
+                json(ex, 200, state());
+            }
+            case "/api/quit" -> quit(ex, request);
             default -> json(ex, 404, Map.of("error", "not found"));
         }
     }
@@ -603,7 +685,22 @@ public final class UiServer implements AutoCloseable {
             s.put("originator", settings.originator());
             s.put("timeout", settings.timeout());
             s.put("anomalyReports", settings.anomalyReports());
+            Map<String, Object> first = new LinkedHashMap<>();
+            first.put("site", begin.site());
+            first.put("broadcast", begin.broadcast());
+            first.put("originator", begin.originator());
+            first.put("timeout", begin.timeout());
             Map<String, Object> m = new LinkedHashMap<>();
+            m.put("revision", revision);
+            m.put("chosen", settings.site() != null);
+            m.put("siteLocked", info.siteLocked());
+            m.put("profile", info.profile());
+            m.put("start", first);
+            m.put("attention", attention.values().stream().map(Attention::json).toList());
+            Map<String, Object> kept = new LinkedHashMap<>(memory.content().json());
+            kept.put("file", memory.file().toString());
+            kept.put("problem", memory.problem());
+            m.put("memory", kept);
             m.put("site", info.site());
             m.put("broadcast", info.broadcast());
             m.put("originator", info.originator());
@@ -619,32 +716,141 @@ public final class UiServer implements AutoCloseable {
     private void settings(HttpExchange ex, Map<String, Object> request) throws IOException {
         Settings next;
         try {
-            Set<String> known = Set.of("site", "broadcast", "originator", "timeout", "anomalyReports");
+            Set<String> known = Set.of("broadcast", "originator", "timeout", "anomalyReports");
             if (!known.containsAll(request.keySet())) {
                 throw new IllegalArgumentException("a setting is unknown");
             }
-            next = new Settings(setting(request, "site"), setting(request, "broadcast"),
+            next = new Settings(null, setting(request, "broadcast"),
                     setting(request, "originator"), setting(request, "timeout"),
                     Boolean.TRUE.equals(request.get("anomalyReports")));
         } catch (IllegalArgumentException e) {
             json(ex, 400, Map.of("error", String.valueOf(e.getMessage())));
             return;
         }
-        String refused = null;
+        String refused;
         synchronized (lock) {
-            if (jobs.active()) {
-                refused = "a job runs: stop it first";
-            } else {
+            refused = refused(ex, false);
+            if (refused == null) {
+                refused = !jobs.working().isEmpty() ? "a task runs: stop it first" : use(new Settings(settings.site(),
+                        next.broadcast(), next.originator(), next.timeout(), next.anomalyReports()));
+            }
+        }
+        json(ex, 200, refused == null ? state() : Map.of("error", refused));
+    }
+
+    /** Why a request cannot run in the state of the session, or {@code null}. Needs the lock. */
+    private String refused(HttpExchange ex, boolean home) {
+        if (!Long.toString(revision).equals(ex.getRequestHeaders().getFirst(REVISION_HEADER))) {
+            return CHANGED;
+        }
+        if (moving) {
+            return "the site changes now: wait for the end of the tasks that it stops";
+        }
+        return settings.site() == null && !home ? "choose a site first, or work without one. Nothing was sent" : null;
+    }
+
+    /** Takes new settings, and forgets the plans of the earlier ones. Needs the lock. */
+    private String use(Settings next) {
+        try {
+            info = runner.check(next);
+        } catch (CliException e) {
+            return e.getMessage();
+        }
+        settings = next;
+        revision++;
+        plans.clear();
+        jobs.wake();
+        return null;
+    }
+
+    /**
+     * Changes the site. A reading that goes on stops by itself; another task stops only when the person asks for it.
+     * A device of the earlier site gets nothing after the change: no plan stays, and each page that still shows the
+     * earlier site must look again first.
+     */
+    private void site(HttpExchange ex, Map<String, Object> request) throws IOException {
+        if (!(request.get("site") instanceof String name) || name.length() > 64) {
+            json(ex, 400, Map.of("error", "'site' is the name of a site, or empty for none"));
+            return;
+        }
+        Settings next;
+        String refused;
+        List<Map<String, Object>> work;
+        synchronized (lock) {
+            // The options of the start are for the site of the start, and for the work without a site after it.
+            boolean first = settings.site() == null && name.isEmpty();
+            next = name.equals(begin.site()) ? begin : first
+                    ? new Settings(name, begin.broadcast(), begin.originator(), begin.timeout(), begin.anomalyReports())
+                    : new Settings(name, null, null, null, settings.anomalyReports());
+            refused = refused(ex, true);
+            if (refused == null) {
                 try {
-                    info = runner.check(next);
-                    settings = next;
-                    plans.clear();
+                    runner.check(next);
                 } catch (CliException e) {
                     refused = e.getMessage();
                 }
             }
+            if (refused != null) {
+                json(ex, 200, Map.of("error", refused));
+                return;
+            }
+            work = jobs.working();
+            List<Map<String, Object>> others = work.stream().filter(j -> !LIVE.contains(j.get("operation"))).toList();
+            if (!others.isEmpty() && !Boolean.TRUE.equals(request.get("stop"))) {
+                json(ex, 200, Map.of("tasks", others));
+                return;
+            }
+            moving = true;
         }
-        json(ex, 200, refused == null ? state() : Map.of("error", refused));
+        try {
+            work.forEach(j -> jobs.cancel(j.get("id")));
+            jobs.quiet(Duration.ofSeconds(SITE_WAIT_SECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            synchronized (lock) {
+                moving = false;
+                List<Map<String, Object>> left = jobs.working();
+                refused = left.isEmpty() ? use(next) : null;
+                work = left;
+            }
+        }
+        json(ex, 200, !work.isEmpty() ? Map.of("tasks", work, "stopping", true)
+                : refused != null ? Map.of("error", refused) : state());
+    }
+
+    /** Notes a choice of the person or their place, or empties the list of the last sites. */
+    private void memory(HttpExchange ex, Map<String, Object> request) throws IOException {
+        try {
+            if (Boolean.TRUE.equals(request.get("forget"))) {
+                memory.forget();
+            } else if (request.get("key") instanceof String k) {
+                memory.set(k, request.get("value"));
+            } else {
+                String at;
+                synchronized (lock) {
+                    // A page that still shows another site says nothing about this one.
+                    at = refused(ex, false) == null ? settings.site() : null;
+                }
+                if (at != null) {
+                    memory.visit(at.isEmpty() ? null : at, setting(request, "device"), setting(request, "place"));
+                }
+            }
+            json(ex, 200, state());
+        } catch (IllegalArgumentException e) {
+            json(ex, 400, Map.of("error", String.valueOf(e.getMessage())));
+        }
+    }
+
+    /** Ends the program. With tasks that run, the person says first that they stop too. */
+    private void quit(HttpExchange ex, Map<String, Object> request) throws IOException {
+        List<Map<String, Object>> active = jobs.running();
+        if (!active.isEmpty() && !Boolean.TRUE.equals(request.get("stop"))) {
+            json(ex, 200, Map.of("tasks", active));
+            return;
+        }
+        json(ex, 200, Map.of("stopped", true));
+        quit.run();
     }
 
     private static String setting(Map<String, Object> request, String name) {
@@ -703,21 +909,26 @@ public final class UiServer implements AutoCloseable {
 
     /** A page never opens a read-only lock, also not the one of a profile. */
     private void guardProfile(Operations.Operation op, Operations.Call call) {
-        boolean replaces = op.name().equals("site-add") && !call.options().contains("--read-only");
-        if ((replaces || op.name().equals("site-remove")) && runner.locked(call.positionals().get(0))) {
-            throw new IllegalArgumentException("the site profile is read-only, and this page never removes the lock. "
-                    + "Use 'ethip " + String.join(" ", op.command()) + "' in a terminal");
+        if (Set.of("site-add", "site-set", "site-remove").contains(op.name())
+                && runner.locked(call.positionals().get(0))) {
+            throw new IllegalArgumentException("the site profile is read-only, and this page never changes such a "
+                    + "profile. Use 'ethip " + String.join(" ", op.command()) + "' in a terminal");
+        }
+        // A copy of a locked site without its lock would be a way around it.
+        if (op.name().equals("site-add") && !call.options().contains("--read-only") && info().siteLocked()) {
+            throw new IllegalArgumentException("the open site is read-only: a profile that is made from it keeps the "
+                    + "lock. Choose read-only, or work without a site first");
         }
     }
 
     /** The profile of the session can be another one now. */
     private void profilesChanged() {
         synchronized (lock) {
-            plans.clear();
-            try {
-                info = runner.check(settings);
-            } catch (CliException e) {
-                trace.accept("ui: " + Text.oneLine(e.getMessage()));
+            String wrong = use(settings);
+            if (wrong != null) {
+                // The profile is gone or has an error: the page asks for a site again.
+                trace.accept("ui: " + Text.oneLine(wrong));
+                use(new Settings(null, null, null, null, settings.anomalyReports()));
             }
         }
     }
@@ -745,19 +956,27 @@ public final class UiServer implements AutoCloseable {
 
     private void started(HttpExchange ex, Operations.Operation op, Operations.Call call, boolean plan,
             boolean verbose, Command command) throws IOException {
-        Optional<String> id;
+        Optional<String> id = Optional.empty();
+        String refused;
         // With the settings: they do not change while a job runs.
         synchronized (lock) {
-            List<String> shown = op.settings() ? settings.globals() : List.of();
-            List<String> globals = new ArrayList<>(shown);
+            refused = refused(ex, op.home());
+            List<String> globals = new ArrayList<>(op.settings() ? settings.globals() : List.of());
+            List<String> shown = globals.stream().filter(g -> !g.equals("--site=") || info.otherSite()).toList();
             if (verbose) {
                 globals.add("--verbose");
             }
-            id = jobs.start(new Jobs.Spec(op.name(), Operations.shown(shown, op, call), op.change(), plan,
-                    op.output().stream(), op.limit()), (sink, stop) -> command.run(globals, sink, stop));
+            if (refused == null) {
+                id = jobs.start(new Jobs.Spec(op.name(), Operations.shown(shown, op, call), op.change(), plan,
+                        op.output().stream(), op.limit(), settings.site() == null ? "" : settings.site(),
+                        Operations.device(op, call), op.service() || op.home()),
+                        (sink, stop) -> command.run(globals, sink, stop));
+            }
         }
-        if (id.isEmpty()) {
-            json(ex, 429, Map.of("error", "too many jobs run: at most " + Jobs.MAX_ACTIVE + ", and "
+        if (refused != null) {
+            json(ex, 409, Map.of("error", refused));
+        } else if (id.isEmpty()) {
+            json(ex, 429, Map.of("error", "too many tasks run: at most " + Jobs.MAX_ACTIVE + ", and "
                     + Jobs.MAX_LONG + " that run until they are stopped"));
         } else {
             json(ex, 200, Map.of("job", id.get()));
@@ -809,8 +1028,9 @@ public final class UiServer implements AutoCloseable {
         String error = large ? "the result is too large for the page" : code == 0 ? "" : String.join("\n", errors);
         m.put("error", error.isEmpty() ? null : error.length() > MAX_ERROR ? error.substring(0, MAX_ERROR) + "…"
                 : error);
+        boolean lost = NOT_RESTORED.matcher(text).find();
         if (directory != null) {
-            if (NOT_RESTORED.matcher(text).find()) {
+            if (lost) {
                 files.keep(sink.id());
             }
             try {
@@ -819,7 +1039,41 @@ public final class UiServer implements AutoCloseable {
                 trace.accept("ui: the files of a job cannot be listed: " + SecureFiles.reason(e));
             }
         }
+        if (lost && op.change()) {
+            attend(sink.id(), op, text, m.get("files"));
+        }
         return m;
+    }
+
+    /** Keeps the values that a task did not put back, apart from the jobs: a job can be forgotten, they cannot. */
+    private void attend(String id, Operations.Operation op, String text, Object written) {
+        try {
+            Map<String, Object> document = JsonReader.readObject(text, REPORT);
+            Object device = null;
+            if (document.get("report") instanceof Map<?, ?> report) {
+                device = report.get("device");
+                document = JsonReader.readObject(Json.write(report, false), REPORT);
+            }
+            List<Object> values = new ArrayList<>();
+            if (document.get("notRestored") instanceof List<?> l) {
+                for (Object o : l) {
+                    if (o instanceof Map<?, ?> v) {
+                        Map<String, Object> x = new LinkedHashMap<>();
+                        x.put("device", v.get("device") == null ? device : v.get("device"));
+                        x.put("target", v.get("target"));
+                        x.put("before", v.get("before"));
+                        x.put("reason", v.get("reason"));
+                        values.add(x);
+                    }
+                }
+            }
+            synchronized (lock) {
+                attention.put(id, new Attention(id, op.name(), info.site(), values,
+                        written == null ? List.of() : written));
+            }
+        } catch (JsonException e) {
+            trace.accept("ui: the report of a task cannot be read: " + Text.oneLine(e.getMessage()));
+        }
     }
 
     /** A line with the files under the names that the person knows. */
@@ -887,7 +1141,7 @@ public final class UiServer implements AutoCloseable {
             if (plans.size() >= MAX_PLANS) {
                 return Map.of("code", 5, "error", MAX_PLANS + " changes wait for a confirmation already");
             }
-            plans.put(id, new Plan(op, call, asked.get(), name, verbose, now.plus(PLAN_TTL)));
+            plans.put(id, new Plan(sink.id(), op, call, asked.get(), name, verbose, now.plus(PLAN_TTL)));
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("code", 0);
@@ -913,6 +1167,11 @@ public final class UiServer implements AutoCloseable {
      */
     private void sendPlan(HttpExchange ex, Map<String, Object> request) throws IOException {
         synchronized (lock) {
+            String refused = refused(ex, false);
+            if (refused != null) {
+                json(ex, 409, Map.of("error", refused));
+                return;
+            }
             Plan p = request.get("plan") instanceof String id ? plans.get(id) : null;
             if (p != null && p.name().isPresent() && !p.name().get().equals(request.get("name"))) {
                 json(ex, 200, Map.of("error", WRONG_NAME));
@@ -924,6 +1183,7 @@ public final class UiServer implements AutoCloseable {
                         + " min): plan the change again. Nothing was sent."));
                 return;
             }
+            jobs.answered(p.job(), true);
             started(ex, p.operation(), p.call(), false, p.verbose(), (globals, sink, stop) -> {
                 AtomicBoolean changed = new AtomicBoolean();
                 Map<String, Object> m = run(globals, p.operation(), p.call(), new Confirmer() {
@@ -940,8 +1200,8 @@ public final class UiServer implements AutoCloseable {
                     }
                 }, sink, stop);
                 if (changed.get()) {
-                    m.put("error", "Not sent: the value before, or the device, changed since the plan. Nothing was sent. "
-                            + "Plan the change again.");
+                    m.put("error", "Not sent: the value before, or the device, changed since the plan. Nothing was "
+                            + "sent. Plan the change again.");
                 }
                 trace.accept("ui: " + p.operation().name() + ": exit " + m.get("code"));
                 return m;

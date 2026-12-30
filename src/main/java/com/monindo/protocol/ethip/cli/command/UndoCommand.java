@@ -99,12 +99,16 @@ public final class UndoCommand extends BaseCommand {
         if (plan.isEmpty()) {
             context.diagnostic("nothing to write back. Nothing was sent.");
         }
-        boolean done = !plan.isEmpty() && gate.apply(plan, c -> sends.get(c).run());
-        Table table = new Table("DEVICE", "NAME", "BEFORE", "VALUE", "SENT");
-        plan.forEach(c -> table.row(c.device(), c.target(), c.before(), c.value(), done ? "yes" : "no (dry run)"));
-        emitTable(map("session", chosen, "sent", done, "changes", plan.stream().map(c -> map("device", c.device(),
-                "name", c.target(), "before", c.before(), "value", c.value())).toList(), "skipped", skipped), table);
+        new WriteBack(plan).apply(gate, c -> sends.get(c).run(), w -> result(chosen, plan, skipped, w));
         return skipped.isEmpty() ? ExitCode.SUCCESS.code() : ExitCode.PARTIAL.code();
+    }
+
+    private void result(String chosen, List<Change> plan, List<?> skipped, WriteBack done) {
+        Table table = new Table("DEVICE", "NAME", "BEFORE", "VALUE", "SENT");
+        plan.forEach(c -> table.row(c.device(), c.target(), c.before(), c.value(), done.sent(c)));
+        emitTable(map("session", chosen, "sent", done.sent(), "changes", plan.stream().map(c -> map("device",
+                c.device(), "name", c.target(), "before", c.before(), "value", c.value())).toList(), "skipped",
+                skipped, "notRestored", done.notRestored()), table);
     }
 
     /** The lines of the session to undo, oldest first. */

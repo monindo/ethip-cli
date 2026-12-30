@@ -61,7 +61,7 @@ public final class McpCommand extends BaseCommand {
         String site = context.session().profile().map(SiteProfile::name).orElse(null);
         Optional<McpServer.Writes> writes = writes();
         Path files = context.session().dirs().state().resolve("mcp");
-        List<String> globals = globals(context.options());
+        List<String> globals = globals(context.options(), site);
         Host host = context.host();
         McpServer.Runner runner = new McpServer.Runner() {
             @Override
@@ -118,8 +118,16 @@ public final class McpCommand extends BaseCommand {
         return Optional.of(new McpServer.Writes(text, validateEachWrite));
     }
 
-    /** The global options of {@code mcp} that each tool call keeps. */
-    static List<String> globals(RootCommand r) {
-        return new Settings(r.site(), r.broadcast(), r.originator(), r.timeout(), r.anomalyReports()).globals();
+    /**
+     * The global options of {@code mcp} that each tool call keeps. The site is always there, also when the variable or
+     * the default site gave it, and also when there is none: a default site that another program changes has no effect
+     * on a server that runs.
+     *
+     * @param r the options of the run
+     * @param site the site of the start, or {@code null} for none
+     */
+    static List<String> globals(RootCommand r, String site) {
+        return new Settings(site == null ? "" : site, r.broadcast(), r.originator(), r.timeout(), r.anomalyReports())
+                .globals();
     }
 }

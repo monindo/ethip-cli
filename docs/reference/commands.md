@@ -15,7 +15,7 @@ ethip [--help] [--version] [GLOBAL OPTIONS] COMMAND
 | Option | Value | Description |
 |---|---|---|
 | `-o`, `--output` | `FORMAT`: `table`, `json`, `jsonl`, `csv`, `md` | Output format: table, json, jsonl, csv or md, as the command allows. Default: table on a terminal when the command has a table, else json. Global: it applies to every command. |
-| `--site` | `NAME` | The site profile to use. Default: the ETHIP_SITE environment variable, else the site of 'ethip site use'. Global: it applies to every command. |
+| `--site` | `NAME` | The site profile to use. Default: the ETHIP_SITE environment variable, else the site of 'ethip site use'. An empty value, --site=, uses no site. Global: it applies to every command. |
 | `--broadcast` | `ADDRESS[:PORT]` | The broadcast address of the subnet, for discovery. No default: without it and without a site profile, discovery stops with exit code 2. Global: it applies to every command. |
 | `--originator` | `VENDOR:SERIAL` | Your ODVA vendor id and a serial number unique for it. Needed for PCCC, class 3 and I/O connections. No default. Global: it applies to every command. |
 | `--timeout` | `DURATION` | The time to wait for an answer, 100ms to 60s. Default: the library default, or the timeout of the site profile. Global: it applies to every command. |
@@ -648,6 +648,28 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/reset/1`.
 | `--slot` | `N` | The controller is in this slot of the chassis. |
 | `--type` | `N` | 0: power cycle; 1: factory defaults; 2: factory defaults, keep the network settings. |
 
+## `ethip restore`
+
+Write values of a snapshot back to the device that it was taken from: only the tags that you name, and only those with another value now. It asks for confirmation.
+
+```text
+ethip restore [--help] [--slot=N] [--other-device] [GLOBAL OPTIONS] DEVICE SNAPSHOT NAME...
+```
+
+Output formats: `table`, `json`. JSON schema: `ethip-cli/restore/1`.
+
+| Parameter | Description |
+|---|---|
+| `DEVICE` | host[:port], an alias of the site profile, or host/port,link (a route). |
+| `SNAPSHOT` | The snapshot file. |
+| `NAME` | The tags to write back, at most 200. |
+
+| Option | Value | Description |
+|---|---|---|
+| `-h`, `--help` |  | Show the help of this command. |
+| `--slot` | `N` | The controller is in this slot of the chassis. |
+| `--other-device` |  | Also write to a device with another identity, for example after the replacement of a controller. |
+
 ## `ethip serve`
 
 Be a device with the tags and assemblies of a configuration file, their values from scripts, files, HTTP, standard input or generators.
@@ -716,7 +738,7 @@ Output formats: `table`.
 
 ## `ethip site`
 
-Add, list, show, choose and remove site profiles.
+Add, list, show, change, choose and remove site profiles.
 
 ```text
 ethip site [--help] COMMAND
@@ -731,7 +753,7 @@ ethip site [--help] COMMAND
 Add or replace a site profile, from --broadcast, --originator, --timeout, --read-only and --device.
 
 ```text
-ethip site add [--help] [--device=ALIAS=DEVICE] [GLOBAL OPTIONS] NAME
+ethip site add [--help] [--device=ALIAS=DEVICE] [--description=TEXT] [GLOBAL OPTIONS] NAME
 ```
 
 Output formats: `table`, `json`. JSON schema: `ethip-cli/site-add/1`.
@@ -744,6 +766,7 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/site-add/1`.
 |---|---|---|
 | `-h`, `--help` |  | Show the help of this command. |
 | `--device` | `ALIAS=DEVICE` | A device alias; repeat the option. |
+| `--description` | `TEXT` | One line about the site, at most 200 characters. |
 
 ## `ethip site list`
 
@@ -777,6 +800,28 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/site-remove/1`.
 |---|---|---|
 | `-h`, `--help` |  | Show the help of this command. |
 
+## `ethip site set`
+
+Change settings of a site profile, from --broadcast, --originator, --timeout, --read-only and the options below. The other settings and the comments of the file stay.
+
+```text
+ethip site set [--help] [--device=ALIAS=DEVICE] [--remove-device=ALIAS] [--description=TEXT] [--unset=SETTING] [GLOBAL OPTIONS] NAME
+```
+
+Output formats: `table`, `json`. JSON schema: `ethip-cli/site-set/1`.
+
+| Parameter | Description |
+|---|---|
+| `NAME` | The name of the site. |
+
+| Option | Value | Description |
+|---|---|---|
+| `-h`, `--help` |  | Show the help of this command. |
+| `--device` | `ALIAS=DEVICE` | Add or replace a device alias; repeat the option. |
+| `--remove-device` | `ALIAS` | Remove a device alias; repeat the option. |
+| `--description` | `TEXT` | One line about the site, at most 200 characters. |
+| `--unset` | `SETTING` | Remove a setting: broadcast, originator, timeout, description or read-only; repeat the option. |
+
 ## `ethip site show`
 
 Show a site profile.
@@ -797,21 +842,22 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/site-show/1`.
 
 ## `ethip site use`
 
-Choose the default site.
+Choose the default site, or have none.
 
 ```text
-ethip site use [--help] [GLOBAL OPTIONS] NAME
+ethip site use [--help] [--none] [GLOBAL OPTIONS] [NAME]
 ```
 
 Output formats: `table`, `json`. JSON schema: `ethip-cli/site-use/1`.
 
 | Parameter | Description |
 |---|---|
-| `NAME` | The name of the site. |
+| `NAME` (optional) | The name of the site. |
 
 | Option | Value | Description |
 |---|---|---|
 | `-h`, `--help` |  | Show the help of this command. |
+| `--none` |  | Have no default site: each command then needs --site or ETHIP_SITE to use a site. |
 
 ## `ethip skills`
 
@@ -1077,10 +1123,10 @@ Output formats: `table`, `json`. JSON schema: `ethip-cli/template/1`.
 
 ## `ethip ui`
 
-Work with devices in a web browser on this computer: every command of ethip has its place in the page, and each change asks for a confirmation there. Listens on a loopback address only. Runs until Ctrl+C.
+Work with devices in a web browser on this computer: every command of ethip has its place in the page, and each change asks for a confirmation there. Listens on a loopback address only. Runs until Ctrl+C or until Quit in the page.
 
 ```text
-ethip ui [--help] [--listen=ADDRESS:PORT] [--duration=DURATION] [--open] [--serve-config=FILE] [GLOBAL OPTIONS]
+ethip ui [--help] [--listen=ADDRESS:PORT] [--duration=DURATION] [--idle=DURATION] [--open] [--serve-config=FILE] [GLOBAL OPTIONS]
 ```
 
 | Option | Value | Description |
@@ -1088,6 +1134,7 @@ ethip ui [--help] [--listen=ADDRESS:PORT] [--duration=DURATION] [--open] [--serv
 | `-h`, `--help` |  | Show the help of this command. |
 | `--listen` | `ADDRESS:PORT` | The loopback address and the TCP port of the page. Default: 127.0.0.1 and a free port. Other computers cannot connect. |
 | `--duration` | `DURATION` | Stop after this time. Default: run until Ctrl+C. |
+| `--idle` | `DURATION` | Stop by itself after this time without an open page, 10s to 30d. A task that runs is never stopped. Default: no limit. |
 | `--open` |  | Also open the page in the default browser. The address does not appear in the list of the processes. |
 | `--serve-config` | `FILE` | A configuration of 'ethip serve' that the page can run; repeat it, at most 32 times. A configuration can start programs: the page runs only the files given here. |
 

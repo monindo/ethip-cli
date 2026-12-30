@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -51,6 +52,8 @@ final class Jobs implements AutoCloseable {
     /** How long a job waits for the answer of the person. No answer means no. */
     static final Duration ANSWER_TIME = Duration.ofMinutes(5);
     private static final int READERS = 16;
+    /** Readings of the page for itself: no news for a person who ends the program. */
+    private static final Set<String> HOUSE = Set.of("sites", "site-show", "skills", "describe", "version");
 
     /** Where a job writes its events. */
     interface Sink {
@@ -94,8 +97,12 @@ final class Jobs implements AutoCloseable {
      * @param plan whether it only plans the change, and sends nothing
      * @param lines whether it gives data until it is stopped
      * @param limit the longest time that it runs
+     * @param site the open site, or empty
+     * @param device the device that the task is for, or {@code null}
+     * @param service whether it is a service of this computer, which has nothing to do with the site
      */
-    record Spec(String operation, String command, boolean change, boolean plan, boolean lines, Duration limit) {
+    record Spec(String operation, String command, boolean change, boolean plan, boolean lines, Duration limit,
+            String site, String device, boolean service) {
     }
 
     /** What the answer to a question did. */
@@ -115,6 +122,9 @@ final class Jobs implements AutoCloseable {
         private final Deque<Event> events = new ArrayDeque<>();
         private final String created = clock.instant().toString();
         private String state = "queued";
+        private String ended;
+        /** What the person said to the change of this job: yes, no, or {@code null}. */
+        private Boolean answer;
         private long chars;
         private long lost;
         private Object code;
@@ -181,9 +191,15 @@ final class Jobs implements AutoCloseable {
             m.put("change", spec.change());
             m.put("plan", spec.plan());
             m.put("lines", spec.lines());
+            m.put("site", spec.site());
+            m.put("device", spec.device());
+            m.put("service", spec.service());
             m.put("state", state);
             m.put("stopping", stop.requested() && !ended());
+            m.put("stopped", stop.requested() && ended());
+            m.put("answer", answer);
             m.put("created", created);
+            m.put("ended", ended);
             m.put("lost", lost);
             m.put("code", code);
             m.put("question", question());
@@ -202,6 +218,7 @@ final class Jobs implements AutoCloseable {
             r -> thread(r, "ethip-ui-timer"));
     private long number;
     private long ids;
+    private long woken;
     private boolean closed;
 
     /**
@@ -252,25 +269,24 @@ final class Jobs implements AutoCloseable {
             add(job, "run", Map.of());
         }
         var limit = timer.schedule(() -> {
-            job.note("the job reached its time limit of " + job.spec.limit().toMinutes() + " min and stops.");
+            job.note("the task reached its time limit of " + job.spec.limit().toMinutes() + " min and stops.");
             job.stop.request();
         }, job.spec.limit().toMillis(), TimeUnit.MILLISECONDS);
-        Map<String, Object> result;
+        Map<String, Object> result = Map.of("code", 1, "error", "internal error");
         try {
             result = work.run(job, job.stop);
         } catch (RuntimeException e) {
             trace.accept("ui: " + Text.oneLine(String.valueOf(e)));
-            result = Map.of("code", 1, "error", "internal error");
         } finally {
+            // Also after an Error: a job that never ends keeps the site, the settings and the end of the page waiting.
             limit.cancel(false);
-        }
-        synchronized (this) {
             end(job, result);
         }
     }
 
     private synchronized void end(Job job, Map<String, Object> result) {
         job.state = "ended";
+        job.ended = clock.instant().toString();
         job.code = result.get("code");
         if (result.get("files") instanceof List<?> l) {
             job.files = List.copyOf(l);
@@ -316,6 +332,7 @@ final class Jobs implements AutoCloseable {
         job.stop.forget(no);
         synchronized (this) {
             job.question = null;
+            job.answer = yes;
             add(job, "answer", Map.of("yes", yes));
         }
         return yes;
@@ -380,7 +397,8 @@ final class Jobs implements AutoCloseable {
     synchronized Map<String, Object> events(long after, String only, Duration wait) throws InterruptedException {
         long end = System.nanoTime() + wait.toNanos();
         List<Event> found = after(after, only);
-        while (found.isEmpty() && !closed) {
+        long wakes = woken;
+        while (found.isEmpty() && !closed && wakes == woken) {
             long left = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
             if (left <= 0) {
                 break;
@@ -429,6 +447,42 @@ final class Jobs implements AutoCloseable {
             }
         }
         return true;
+    }
+
+    /** Notes what the person said to a plan that this job made. */
+    synchronized void answered(String id, boolean yes) {
+        Job job = jobs.get(id);
+        if (job != null) {
+            job.answer = yes;
+            wake();
+        }
+    }
+
+    /** Lets each page that waits for an event ask again: something else changed. */
+    synchronized void wake() {
+        woken++;
+        notifyAll();
+    }
+
+    /** The jobs that wait or run, without the services of this computer. */
+    synchronized List<Map<String, Object>> working() {
+        return jobs.values().stream().filter(j -> !j.ended() && !j.spec.service()).map(Job::json).toList();
+    }
+
+    /** The jobs that wait or run, with the services of this computer. */
+    synchronized List<Map<String, Object>> running() {
+        return jobs.values().stream().filter(j -> !j.ended() && !HOUSE.contains(j.spec.operation())).map(Job::json)
+                .toList();
+    }
+
+    /** Waits until no job works, or for a time. The services of this computer do not count. */
+    synchronized void quiet(Duration most) throws InterruptedException {
+        long end = System.nanoTime() + most.toNanos();
+        long left = most.toMillis();
+        while (left > 0 && !closed && !working().isEmpty()) {
+            wait(Math.min(left, 200));
+            left = Duration.ofNanos(end - System.nanoTime()).toMillis();
+        }
     }
 
     /** Whether a job waits or runs. */

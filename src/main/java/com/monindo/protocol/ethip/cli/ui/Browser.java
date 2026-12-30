@@ -56,13 +56,17 @@ public final class Browser implements AutoCloseable {
     }
 
     private static ProcessBuilder program(Host host) {
+        ProcessBuilder program;
         if (host.macOs()) {
-            return new ProcessBuilder("/usr/bin/open", FILE);
+            program = new ProcessBuilder("/usr/bin/open", FILE);
+        } else if (host.windows()) {
+            program = new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", FILE);
+        } else {
+            program = new ProcessBuilder("xdg-open", FILE);
         }
-        if (host.windows()) {
-            return new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", FILE);
-        }
-        return new ProcessBuilder("xdg-open", FILE);
+        // The browser can get the output of the program as its own. Nobody reads a pipe: the browser would stop when
+        // the pipe is full, and its next line after the end of this run would fail.
+        return program.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
     }
 
     /** Deletes the file. */

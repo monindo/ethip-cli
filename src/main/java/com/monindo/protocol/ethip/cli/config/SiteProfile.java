@@ -1,5 +1,7 @@
 package com.monindo.protocol.ethip.cli.config;
 
+import com.monindo.protocol.ethip.cli.CliException;
+import com.monindo.protocol.ethip.cli.ExitCode;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -15,15 +17,30 @@ import java.util.Optional;
  * @param readOnly whether the profile refuses every change
  * @param devices the device aliases
  * @param writable the {@code device/name} entries that an agent may write
+ * @param description one line about the site
  */
 public record SiteProfile(String name, Optional<String> broadcast, Optional<String> originator,
-        Optional<String> timeout, boolean readOnly, Map<String, String> devices, List<String> writable) {
+        Optional<String> timeout, boolean readOnly, Map<String, String> devices, List<String> writable,
+        Optional<String> description) {
+
+    /** The most characters of a description. */
+    public static final int MAX_DESCRIPTION = 200;
 
     /** Checks and copies the values. */
     public SiteProfile {
         Objects.requireNonNull(name, "name");
         devices = Map.copyOf(devices);
         writable = List.copyOf(writable);
+        description.ifPresent(d -> {
+            if (d.isBlank() || d.length() > MAX_DESCRIPTION || d.codePoints().anyMatch(SiteProfile::control)) {
+                throw new CliException(ExitCode.USAGE, "a description is one line of 1 to " + MAX_DESCRIPTION
+                        + " characters, without control characters");
+            }
+        });
+    }
+
+    private static boolean control(int c) {
+        return Character.isISOControl(c) || c == 0x2028 || c == 0x2029;
     }
 
     /** Reads a profile from the text of its file. */
@@ -43,7 +60,7 @@ public record SiteProfile(String name, Optional<String> broadcast, Optional<Stri
             mcp.noOtherKeys();
         });
         SiteProfile p = new SiteProfile(name, m.text("broadcast"), m.text("originator"), m.text("timeout"),
-                m.bool("read-only").orElse(false), devices, writable);
+                m.bool("read-only").orElse(false), devices, writable, m.text("description"));
         m.noOtherKeys();
         return p;
     }
@@ -51,6 +68,7 @@ public record SiteProfile(String name, Optional<String> broadcast, Optional<Stri
     /** The YAML text of the profile. */
     public String write() {
         StringBuilder sb = new StringBuilder();
+        description.ifPresent(v -> sb.append("description: ").append(quote(v)).append('\n'));
         broadcast.ifPresent(v -> sb.append("broadcast: ").append(quote(v)).append('\n'));
         originator.ifPresent(v -> sb.append("originator: ").append(quote(v)).append('\n'));
         timeout.ifPresent(v -> sb.append("timeout: ").append(quote(v)).append('\n'));
@@ -69,7 +87,7 @@ public record SiteProfile(String name, Optional<String> broadcast, Optional<Stri
         return sb.toString();
     }
 
-    private static String quote(String v) {
+    static String quote(String v) {
         return '"' + v.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
     }
 }
